@@ -8,7 +8,7 @@ use maud::{Markup, html};
 use serde::Deserialize;
 use tokio_rusqlite::rusqlite::{self, Connection};
 
-use super::{Pago, repository};
+use super::{Pago, envios::Envio, repository};
 use crate::{
     assets,
     consumos::{self, repository::ConsumoDetalle},
@@ -128,16 +128,28 @@ pub async fn registrar(
 ) -> Result<Redirect, AppError> {
     let monto = forms::monto(&form.monto, "Monto")?;
     let fecha = forms::fecha(&form.fecha_pago, "Fecha")?;
-    let token = forms::texto(&form.token, "Token", 64)?;
+    let token = forms::texto(&form.token, "Token", 128)?;
     let grado = grado_desde(form.grado.as_deref());
 
-    // Same form submitted again (double tap, back + resubmit): do not pay twice.
-    if !state.envios_pago.consumir(&token) {
-        tracing::warn!(id_estudiante, "duplicate payment submission ignored");
-        return Ok(Redirect::to(&format!(
-            "{}&ok=pago-duplicado",
-            rutas::pagos(id_estudiante, fecha, grado)
-        )));
+    match state.envios_pago.consumir(&token) {
+        Envio::Nuevo => {}
+        // Same form submitted again (double tap, back + resubmit): do not pay twice.
+        Envio::Duplicado => {
+            tracing::warn!(id_estudiante, "duplicate payment submission ignored");
+            return Ok(Redirect::to(&format!(
+                "{}&ok=pago-duplicado",
+                rutas::pagos(id_estudiante, fecha, grado)
+            )));
+        }
+        // Forged, expired or from before a restart: whether it was already
+        // paid is unknown, so nothing is written and the form is reloaded.
+        Envio::Invalido => {
+            tracing::warn!(id_estudiante, "expired or unknown payment token rejected");
+            return Ok(Redirect::to(&format!(
+                "{}&ok=pago-vencido",
+                rutas::pagos(id_estudiante, fecha, grado)
+            )));
+        }
     }
 
     let resultado = state

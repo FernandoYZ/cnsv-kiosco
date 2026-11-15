@@ -230,6 +230,9 @@ pub fn mensaje_flash(codigo: Option<&str>) -> Option<&'static str> {
         "consumo" => "Consumo guardado",
         "pago" => "Abono registrado",
         "pago-duplicado" => "Ese abono ya estaba registrado: no se guardó de nuevo",
+        "pago-vencido" => {
+            "El formulario venció y el abono no se guardó: revisa los pagos y vuelve a registrarlo"
+        }
         "pago-eliminado" => "Pago eliminado",
         "estudiante-creado" => "Estudiante registrado",
         "estudiante-actualizado" => "Estudiante actualizado",

@@ -121,3 +121,57 @@ async fn la_pagina_de_pagos_muestra_el_saldo_a_favor_sin_signo_negativo() {
     assert!(html.contains("Saldo a favor anterior"));
     assert!(!html.contains("S/ -2.00"));
 }
+
+/// A token the server did not issue (forged, or issued before a restart)
+/// must not register a payment: an old form resubmitted later would pay twice.
+#[tokio::test]
+async fn un_token_que_el_servidor_no_emitio_no_registra_el_pago() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    let app = router(estado.clone());
+    let respuesta = enviar(
+        &app,
+        post(
+            &s,
+            "/pagos/1",
+            "monto=5.00&fecha_pago=2026-10-26&grado=3&token=19a2b3c4d5e6f-0".to_owned(),
+        ),
+    )
+    .await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        cabecera(&respuesta, header::LOCATION),
+        "/pagos/1?fecha=2026-10-26&grado=3&ok=pago-vencido"
+    );
+    assert_eq!(valor::<i64>(&estado, "SELECT COUNT(*) FROM pagos").await, 0);
+}
+
+/// Two simultaneous submissions of the same form (a double tap that reaches
+/// the server at once) register a single payment.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dos_envios_simultaneos_del_mismo_formulario_registran_un_solo_pago() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    let app = router(estado.clone());
+    let html = texto(enviar(&app, get(&s, "/pagos/1?fecha=2026-10-26&grado=3")).await).await;
+    let token = extraer(&html, r#"name="token" value=""#).to_owned();
+    let cuerpo = format!("monto=5.00&fecha_pago=2026-10-26&grado=3&token={token}");
+
+    let (a, b) = tokio::join!(
+        enviar(&app, post(&s, "/pagos/1", cuerpo.clone())),
+        enviar(&app, post(&s, "/pagos/1", cuerpo)),
+    );
+    let mut destinos = [
+        cabecera(&a, header::LOCATION).to_owned(),
+        cabecera(&b, header::LOCATION).to_owned(),
+    ];
+    destinos.sort();
+    assert_eq!(
+        destinos,
+        [
+            "/pagos/1?fecha=2026-10-26&grado=3&ok=pago",
+            "/pagos/1?fecha=2026-10-26&grado=3&ok=pago-duplicado",
+        ]
+    );
+    assert_eq!(valor::<i64>(&estado, "SELECT COUNT(*) FROM pagos").await, 1);
+}
