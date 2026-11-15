@@ -4,6 +4,12 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Corregido
+
+- **Un formulario de pago viejo ya no registra el abono dos veces.** Si se volvía a enviar el mismo formulario más de una hora después, o después de reiniciar el sistema, el abono se guardaba otra vez. Ahora cada formulario vale hasta 24 horas y se recuerda durante todo ese tiempo; uno vencido o de antes de un reinicio no guarda nada y muestra «El formulario venció y el abono no se guardó: revisa los pagos y vuelve a registrarlo».
+
 ## [1.0.3] - 2026-11-15
 
 ### Corregido
