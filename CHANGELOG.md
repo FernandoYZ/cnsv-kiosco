@@ -9,6 +9,7 @@ La sección de cada versión se publica tal cual como notas de la Release en Git
 ### Corregido
 
 - **Un formulario de pago viejo ya no registra el abono dos veces.** Si se volvía a enviar el mismo formulario más de una hora después, o después de reiniciar el sistema, el abono se guardaba otra vez. Ahora cada formulario vale hasta 24 horas y se recuerda durante todo ese tiempo; uno vencido o de antes de un reinicio no guarda nada y muestra «El formulario venció y el abono no se guardó: revisa los pagos y vuelve a registrarlo».
+- **Corregir consumos de productos dados de baja.** Si un producto se daba de baja después de venderse, su consumo seguía sumando en la deuda pero desaparecía del editor, así que no había forma de corregirlo. Ahora el editor lo muestra en una sección «Histórico» con su precio de venta: se puede reducir o quitar, pero no aumentar, porque sería una venta nueva de un producto que ya no se vende.
 
 ## [1.0.3] - 2026-11-15
 
