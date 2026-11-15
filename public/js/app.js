@@ -207,7 +207,7 @@
       let sum = 0;
       items.forEach((item) => {
         const input = item.querySelector('[data-qty]');
-        const qty = Math.min(999, Math.max(0, parseInt(input.value, 10) || 0));
+        const qty = Math.min(Number(input.max) || 999, Math.max(0, parseInt(input.value, 10) || 0));
         sum += qty * Number(item.dataset.price);
         input.classList.toggle('text-gray-400', qty === 0);
         item.querySelector('[data-step="-1"]').classList.toggle('opacity-20', qty === 0);
@@ -220,7 +220,7 @@
       if (!button) return;
       const input = button.closest('[data-product]').querySelector('[data-qty]');
       const next = (parseInt(input.value, 10) || 0) + Number(button.dataset.step);
-      input.value = Math.min(999, Math.max(0, next));
+      input.value = Math.min(Number(input.max) || 999, Math.max(0, next));
       render();
     });
     editor.addEventListener('input', render);

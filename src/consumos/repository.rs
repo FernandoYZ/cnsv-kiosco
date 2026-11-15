@@ -9,6 +9,17 @@ use crate::estudiantes::Sector;
 pub struct FilaCelda {
     pub id: i64,
     pub cantidad: i64,
+    /// Unit price the row was sold at.
+    pub precio: f64,
+}
+
+/// An inactive product the student already consumed on a day: it can only be
+/// lowered or removed, at the price it was sold at.
+pub struct Historico {
+    pub id_producto: i64,
+    pub nombre: String,
+    pub cantidad: i64,
+    pub precio: f64,
 }
 
 pub struct LineaResumen {
@@ -36,7 +47,7 @@ pub fn filas_de_celda(
     fecha: NaiveDate,
 ) -> rusqlite::Result<Vec<FilaCelda>> {
     let mut stmt = c.prepare_cached(
-        "SELECT id_consumo, cantidad FROM consumos
+        "SELECT id_consumo, cantidad, precio_unitario_venta FROM consumos
          WHERE id_estudiante = ?1 AND id_producto = ?2 AND fecha_consumo = ?3
          ORDER BY id_consumo",
     )?;
@@ -44,6 +55,38 @@ pub fn filas_de_celda(
         Ok(FilaCelda {
             id: r.get(0)?,
             cantidad: r.get(1)?,
+            precio: r.get(2)?,
+        })
+    })?
+    .collect()
+}
+
+/// Inactive products consumed by the student on `fecha`, with the price of
+/// the cell's first row (the one kept when the cell is edited).
+pub fn historicos(
+    c: &Connection,
+    id_estudiante: i64,
+    fecha: NaiveDate,
+) -> rusqlite::Result<Vec<Historico>> {
+    let mut stmt = c.prepare_cached(
+        "SELECT p.id_producto, p.nombre, SUM(c.cantidad),
+                (SELECT c2.precio_unitario_venta FROM consumos c2
+                 WHERE c2.id_estudiante = ?1 AND c2.id_producto = p.id_producto
+                   AND c2.fecha_consumo = ?2
+                 ORDER BY c2.id_consumo LIMIT 1)
+         FROM consumos c
+         JOIN productos p ON p.id_producto = c.id_producto
+         WHERE c.id_estudiante = ?1 AND c.fecha_consumo = ?2 AND p.esta_activo = 0
+         GROUP BY p.id_producto
+         HAVING SUM(c.cantidad) > 0
+         ORDER BY p.nombre",
+    )?;
+    stmt.query_map(params![id_estudiante, fecha], |r| {
+        Ok(Historico {
+            id_producto: r.get(0)?,
+            nombre: r.get(1)?,
+            cantidad: r.get(2)?,
+            precio: r.get(3)?,
         })
     })?
     .collect()

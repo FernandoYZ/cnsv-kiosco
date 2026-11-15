@@ -10,7 +10,11 @@ use maud::{Markup, html};
 use serde::Deserialize;
 use tokio_rusqlite::rusqlite;
 
-use super::{repository, repository::LineaResumen, service};
+use super::{
+    repository,
+    repository::{Historico, LineaResumen},
+    service,
+};
 use crate::{
     auth::sesion::Sesion,
     error::AppError,
@@ -256,13 +260,14 @@ pub async fn editor(
 ) -> Result<Markup, AppError> {
     let fecha = fechas::parse_o_hoy(q.fecha.as_deref());
     let sector = q.sector.as_deref().and_then(Sector::desde);
-    let (estudiante, productos, cantidades) = state
+    let (estudiante, productos, cantidades, historicos) = state
         .db
         .call(move |c| {
             Ok::<_, rusqlite::Error>((
                 estudiantes::repository::por_id(c, id_estudiante)?,
                 productos::repository::activos(c)?,
                 repository::cantidades_de_estudiante(c, id_estudiante, fecha)?,
+                repository::historicos(c, id_estudiante, fecha)?,
             ))
         })
         .await?;
@@ -280,6 +285,7 @@ pub async fn editor(
         grado,
         &productos,
         &cantidades,
+        &historicos,
     ))
 }
 
@@ -337,6 +343,7 @@ fn vista_editor(
     grado: Option<i64>,
     productos: &[Producto],
     cantidades: &HashMap<i64, i64>,
+    historicos: &[Historico],
 ) -> Markup {
     let volver = url_volver(sector, grado, fecha);
     let etiqueta_volver = match sector {
@@ -393,6 +400,33 @@ fn vista_editor(
                                 }
                             }
                         }
+                        // Products deactivated after being sold: still part of the debt, so
+                        // they can be lowered or removed (at their sale price), never raised.
+                        @if !historicos.is_empty() {
+                            div class="mt-4 flex flex-col overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/40 shadow-sm" {
+                                div class="border-b border-amber-200/70 px-4 py-3" {
+                                    p class="text-xs font-bold tracking-wider text-amber-800 uppercase" { "Histórico" }
+                                    p class="text-xs text-amber-700" { "Productos que ya no se venden: solo se puede reducir o quitar lo registrado." }
+                                }
+                                @for h in historicos {
+                                    div data-product data-price=(h.precio)
+                                        class="flex items-center justify-between gap-4 border-b border-amber-200/70 px-4 py-4 last:border-b-0" {
+                                        div class="min-w-0 flex-1" {
+                                            p class="truncate font-bold text-gray-700 lg:text-lg" { (h.nombre) }
+                                            p class="text-sm font-medium text-gray-500" { "S/ " (monto(h.precio)) " · precio de venta" }
+                                        }
+                                        div class="flex items-center gap-1 rounded-xl bg-gray-100 p-1" {
+                                            button type="button" data-step="-1" aria-label=(format!("Quitar {}", h.nombre))
+                                                class="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-xl font-bold text-gray-700 shadow-sm transition-all active:scale-90" { "−" }
+                                            input type="number" data-qty name=(format!("cantidad_{}", h.id_producto)) value=(h.cantidad)
+                                                min="0" max=(h.cantidad) inputmode="numeric" aria-label=(format!("Cantidad de {}", h.nombre))
+                                                class="w-12 border-0 bg-transparent text-center text-lg font-bold text-gray-900";
+                                            span class="h-10 w-10" aria-hidden="true" {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     div class="fixed right-0 bottom-0 left-0 border-t border-gray-200 bg-white/80 p-4 pb-8 backdrop-blur-xl lg:sticky lg:top-8 lg:col-span-5 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none xl:col-span-4" {
@@ -405,7 +439,7 @@ fn vista_editor(
                                 span class="text-2xl font-black text-gray-900 tabular-nums lg:text-3xl" { "S/ " span data-total { "0.00" } }
                             }
                             div class="flex flex-col gap-3" {
-                                button type="submit" class="btn-ios" disabled[!estudiante.esta_activo || productos.is_empty()] { "Guardar Cambios" }
+                                button type="submit" class="btn-ios" disabled[!estudiante.esta_activo || (productos.is_empty() && historicos.is_empty())] { "Guardar Cambios" }
                                 a href=(volver) class="w-full py-2 text-center text-sm font-medium text-gray-400 transition-colors hover:text-gray-600" { "Cancelar y Volver" }
                             }
                         }

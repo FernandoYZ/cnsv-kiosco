@@ -10,7 +10,9 @@ use crate::{estudiantes, productos};
 ///
 /// `cantidades` holds (product id, quantity). Only products whose quantity
 /// changed are written, so untouched products keep the price they were sold
-/// at. Inactive or unknown products are skipped. Returns `None` when the
+/// at. An inactive product is only written when it was already consumed that
+/// day and its quantity goes down (keeping its sale price); otherwise it, like
+/// an unknown product, is skipped. Returns `None` when the
 /// student does not exist or is inactive (nothing is written).
 pub fn guardar_dia(
     c: &mut Connection,
@@ -33,8 +35,18 @@ pub fn guardar_dia(
 
     let mut cambios = 0;
     for &(id_producto, cantidad) in cantidades {
-        let Some(&precio) = precios.get(&id_producto) else {
-            continue;
+        let precio = match precios.get(&id_producto) {
+            Some(&precio) => precio,
+            // Inactive (or unknown) product: it cannot be sold again, but what
+            // was already sold can be lowered or removed at its sale price.
+            None => {
+                let filas = repository::filas_de_celda(&tx, id_estudiante, id_producto, fecha)?;
+                let actual: i64 = filas.iter().map(|f| f.cantidad).sum();
+                match filas.first() {
+                    Some(primera) if cantidad < actual => primera.precio,
+                    _ => continue,
+                }
+            }
         };
         if actualizar_celda(&tx, id_estudiante, id_producto, fecha, cantidad, precio)? {
             cambios += 1;
@@ -201,5 +213,31 @@ mod tests {
         assert_eq!(cambios, Some(1));
         assert!(celda(&c, 1, 3).is_empty());
         assert_eq!(celda(&c, 1, 2), vec![(1, 5.0, 5.0)]);
+    }
+
+    // Product 3 («Antiguo», S/ 2.00) is inactive; it was sold at S/ 1.75.
+
+    #[test]
+    fn un_producto_inactivo_ya_vendido_se_puede_reducir_con_su_precio_de_venta() {
+        let mut c = conexion();
+        vender(&c, 1, 3, 3, 1.75);
+        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(3, 1)]).unwrap(), Some(1));
+        assert_eq!(celda(&c, 1, 3), vec![(1, 1.75, 1.75)]);
+    }
+
+    #[test]
+    fn un_producto_inactivo_ya_vendido_se_puede_eliminar() {
+        let mut c = conexion();
+        vender(&c, 1, 3, 3, 1.75);
+        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(3, 0)]).unwrap(), Some(1));
+        assert!(celda(&c, 1, 3).is_empty());
+    }
+
+    #[test]
+    fn un_producto_inactivo_ya_vendido_no_se_puede_aumentar() {
+        let mut c = conexion();
+        vender(&c, 1, 3, 3, 1.75);
+        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(3, 5)]).unwrap(), Some(0));
+        assert_eq!(celda(&c, 1, 3), vec![(3, 1.75, 5.25)]);
     }
 }

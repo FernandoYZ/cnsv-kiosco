@@ -73,3 +73,49 @@ async fn cancelar_en_el_editor_sin_sector_vuelve_a_la_lista_del_sector_del_estud
         "cancel link"
     );
 }
+
+/// A consumption of a product deactivated later still counts in the debt, so
+/// the editor lists it to be corrected: lowered or removed, never raised.
+#[tokio::test]
+async fn el_editor_muestra_lo_consumido_de_un_producto_inactivo_para_corregirlo() {
+    let estado = estado().await;
+    valor::<i64>(
+        &estado,
+        "INSERT INTO consumos (id_estudiante, id_producto, cantidad, precio_unitario_venta, fecha_consumo) VALUES (1, 3, 2, 1.75, '2026-10-27') RETURNING 1",
+    )
+    .await;
+    let s = editor(&estado);
+    let html = texto(
+        enviar(
+            &router(estado),
+            get(&s, "/consumos/1?fecha=2026-10-27&grado=3"),
+        )
+        .await,
+    )
+    .await;
+    let fila = html
+        .split_once("Antiguo")
+        .expect("inactive product listed")
+        .1;
+    let fila = &fila[..fila.find("</div></div>").unwrap_or(fila.len())];
+    assert!(html.contains(r#"name="cantidad_3" value="2""#));
+    assert!(fila.contains("1.75"), "shown at its sale price");
+    assert!(fila.contains(r#"max="2""#), "cannot be raised");
+    assert!(!html.contains("Agregar Antiguo"));
+}
+
+#[tokio::test]
+async fn un_producto_inactivo_sin_consumo_no_aparece_en_el_editor() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    let html = texto(
+        enviar(
+            &router(estado),
+            get(&s, "/consumos/1?fecha=2026-10-27&grado=3"),
+        )
+        .await,
+    )
+    .await;
+    assert!(html.contains("Gelatina"));
+    assert!(!html.contains("Antiguo"));
+}
