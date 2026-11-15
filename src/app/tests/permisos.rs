@@ -144,3 +144,105 @@ async fn sin_permiso_de_edicion_no_hay_enlaces_a_inicio() {
         "editors keep the Inicio button"
     );
 }
+
+// The session cookie is checked against `usuarios` on every request, so a
+// permission change or a removed user applies without a new login.
+
+#[tokio::test]
+async fn quitar_el_permiso_de_edicion_rige_sin_volver_a_iniciar_sesion() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    valor::<i64>(
+        &estado,
+        "UPDATE usuarios SET puede_editar = 0 WHERE id_usuario = 1 RETURNING 1",
+    )
+    .await;
+    let respuesta = enviar(&router(estado), get(&s, "/")).await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(cabecera(&respuesta, header::LOCATION), "/registro");
+}
+
+#[tokio::test]
+async fn dar_el_permiso_de_edicion_rige_sin_volver_a_iniciar_sesion() {
+    let estado = estado().await;
+    let s = cookies(&estado, false);
+    valor::<i64>(
+        &estado,
+        "UPDATE usuarios SET puede_editar = 1 WHERE id_usuario = 2 RETURNING 1",
+    )
+    .await;
+    let respuesta = enviar(&router(estado), get(&s, "/")).await;
+    assert_eq!(respuesta.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn un_usuario_eliminado_pierde_la_sesion() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    valor::<i64>(
+        &estado,
+        "DELETE FROM usuarios WHERE id_usuario = 1 RETURNING 1",
+    )
+    .await;
+    let respuesta = enviar(&router(estado), get(&s, "/registro")).await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(cabecera(&respuesta, header::LOCATION), "/login");
+    assert!(
+        set_cookies(&respuesta)
+            .iter()
+            .any(|c| c.starts_with("kiosco_session=;") && c.contains("Max-Age=0")),
+        "the stale session cookie is cleared"
+    );
+}
+
+/// Otherwise /login (which redirects signed-in users to /) and the session
+/// check (which sends removed users to /login) would bounce forever.
+#[tokio::test]
+async fn el_login_no_toma_como_sesion_la_de_un_usuario_eliminado() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    valor::<i64>(
+        &estado,
+        "DELETE FROM usuarios WHERE id_usuario = 1 RETURNING 1",
+    )
+    .await;
+    let respuesta = enviar(&router(estado), get(&s, "/login")).await;
+    assert_eq!(respuesta.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn sin_el_permiso_quitado_ninguna_ruta_de_edicion_se_sirve_ni_escribe() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    let app = router(estado.clone());
+    valor::<i64>(
+        &estado,
+        "UPDATE usuarios SET puede_editar = 0 WHERE id_usuario = 1 RETURNING 1",
+    )
+    .await;
+    let antes = cambios(&estado).await;
+    for ruta in RUTAS_GET_EDICION {
+        let respuesta = enviar(&app, get(&s, ruta)).await;
+        assert_eq!(redirige_a(&respuesta), Some("/registro"), "GET {ruta}");
+    }
+    for ruta in RUTAS_POST_EDICION {
+        let respuesta = enviar(&app, post(&s, ruta, CUERPO.to_owned())).await;
+        assert_eq!(redirige_a(&respuesta), Some("/registro"), "POST {ruta}");
+    }
+    assert_eq!(cambios(&estado).await, antes, "nothing was written");
+}
+
+/// Without the user's current permission nothing is served: the cookie's
+/// own permission is never used as a fallback.
+#[tokio::test]
+async fn si_no_se_puede_leer_el_usuario_la_sesion_no_se_atiende() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    estado
+        .db
+        .call(|c| c.execute_batch("DROP TABLE usuarios"))
+        .await
+        .unwrap();
+    let respuesta = enviar(&router(estado), get(&s, "/")).await;
+    assert_eq!(respuesta.status(), StatusCode::INTERNAL_SERVER_ERROR);
+}

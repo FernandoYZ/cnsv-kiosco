@@ -58,11 +58,20 @@ pub async fn mostrar(
     Query(q): Query<LoginQuery>,
 ) -> Response {
     let ahora = chrono::Utc::now().timestamp();
-    let con_sesion = leer_cookie(&headers, sesion::COOKIE)
-        .and_then(|t| state.auth.llave.verificar(t, ahora))
-        .is_some();
-    if con_sesion {
-        return Redirect::to("/").into_response();
+    let firmada =
+        leer_cookie(&headers, sesion::COOKIE).and_then(|t| state.auth.llave.verificar(t, ahora));
+    // Only a session of a user that still exists counts: a removed user's
+    // cookie would otherwise bounce between `/` and `/login`.
+    if let Some(firmada) = firmada {
+        let id_usuario = firmada.id_usuario;
+        let existe = state
+            .db
+            .call(move |c| repository::puede_editar(c, id_usuario))
+            .await
+            .is_ok_and(|permiso| permiso.is_some());
+        if existe {
+            return Redirect::to("/").into_response();
+        }
     }
     vista(&token.0, q.error.as_deref().and_then(aviso), "").into_response()
 }

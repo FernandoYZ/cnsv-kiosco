@@ -6,10 +6,13 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 
-use super::{leer_cookie, sesion};
-use crate::state::AppState;
+use super::{leer_cookie, repository, sesion};
+use crate::{error::AppError, state::AppState};
 
-/// Valid session cookie → `Extension<Sesion>`; otherwise clear it and go to `/login`.
+/// Valid session cookie of an existing user → `Extension<Sesion>` with the
+/// user's *current* permission (read from `usuarios` on every request, so a
+/// permission change or a removed user applies without a new login);
+/// otherwise clear the cookie and go to `/login`.
 pub async fn requiere_sesion(
     State(state): State<AppState>,
     mut request: Request,
@@ -17,9 +20,24 @@ pub async fn requiere_sesion(
 ) -> Response {
     let token = leer_cookie(request.headers(), sesion::COOKIE);
     let ahora = chrono::Utc::now().timestamp();
-    if let Some(sesion) = token.and_then(|t| state.auth.llave.verificar(t, ahora)) {
-        request.extensions_mut().insert(sesion);
-        return next.run(request).await;
+    if let Some(firmada) = token.and_then(|t| state.auth.llave.verificar(t, ahora)) {
+        let id_usuario = firmada.id_usuario;
+        let permiso = state
+            .db
+            .call(move |c| repository::puede_editar(c, id_usuario))
+            .await;
+        match permiso {
+            Ok(Some(puede_editar)) => {
+                request.extensions_mut().insert(sesion::Sesion {
+                    id_usuario,
+                    puede_editar,
+                });
+                return next.run(request).await;
+            }
+            Ok(None) => tracing::info!(id_usuario, "session of a removed user rejected"),
+            // Fail closed: without the user's current permission, nothing is served.
+            Err(err) => return AppError::from(err).into_response(),
+        }
     }
     let mut respuesta = Redirect::to("/login").into_response();
     if token.is_some() {
