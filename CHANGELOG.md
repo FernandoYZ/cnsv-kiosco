@@ -4,6 +4,12 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Cambiado
+
+- **Los montos grandes separan los miles.** Los montos de mil o más se ven como «S/ 9,999.99» en lugar de «S/ 9999.99»: en todas las pantallas, en el comprobante, en los mensajes para compartir y en el total del editor de consumos mientras se cambian las cantidades. Al editar un producto, el campo de precio sigue mostrando el número sin comas para poder modificarlo.
+
 ## [1.0.5] - 2026-12-09
 
 ### Cambiado
