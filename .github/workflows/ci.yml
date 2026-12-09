@@ -1,13 +1,22 @@
 name: CI
 
 on:
+  # develop is where work lands; main only fast-forwards to a develop commit
+  # that already passed here, and release.yml runs this workflow again before
+  # deploying, so a push to main needs no run of its own.
   push:
-    branches: [main]
+    branches: [develop]
   pull_request:
   workflow_call:
 
 permissions:
   contents: read
+
+# A newer push to the same branch supersedes the older run. Inside a release
+# (workflow_call) the group is the tag, so a deployment's check is never cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   TAILWIND_VERSION: v4.1.10
