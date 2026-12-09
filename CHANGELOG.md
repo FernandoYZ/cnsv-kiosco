@@ -4,18 +4,16 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
-## [Sin publicar]
+## [1.0.7] - 2026-12-09
+
+### Cambiado
+
+- **Los montos grandes separan los miles.** Los montos de mil o más se ven como «S/ 9,999.99» en lugar de «S/ 9999.99»: en todas las pantallas, en el comprobante, en los mensajes para compartir y en el total del editor de consumos mientras se cambian las cantidades. Al editar un producto, el campo de precio sigue mostrando el número sin comas para poder modificarlo.
 
 ### Corregido
 
 - **Dos personas editando al mismo estudiante ya no se pisan.** Si dos cajeros abrían a la vez el consumo del mismo estudiante y el mismo día, el que guardaba último borraba lo que había registrado el otro. Ahora cada uno guarda solo lo que cambió en su pantalla: si uno sube la gelatina y el otro agrega un broaster, quedan las dos ventas.
 - **Un consumo no se guarda dos veces si se corta la conexión.** Si la red fallaba justo después de guardar, el sistema reenviaba el formulario y la venta podía sumarse otra vez. Ahora cada formulario se guarda una sola vez: un reenvío muestra «Ese consumo ya estaba guardado: no se guardó de nuevo», y uno vencido o de antes de un reinicio no guarda nada y muestra «El formulario venció y el consumo no se guardó: vuelve a abrir al estudiante y regístralo».
-
-## [1.0.6] - 2026-12-09
-
-### Cambiado
-
-- **Los montos grandes separan los miles.** Los montos de mil o más se ven como «S/ 9,999.99» en lugar de «S/ 9999.99»: en todas las pantallas, en el comprobante, en los mensajes para compartir y en el total del editor de consumos mientras se cambian las cantidades. Al editar un producto, el campo de precio sigue mostrando el número sin comas para poder modificarlo.
 
 ## [1.0.5] - 2026-12-09
 
@@ -81,7 +79,7 @@ Primera versión en Rust: reemplaza a la aplicación en Go sobre la misma base d
 - Inicio de sesión con dos niveles de permiso y límite de intentos.
 - Aplicación instalable en Android (PWA) y copia diaria automática de la base de datos.
 
-[1.0.6]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.5...v1.0.6
+[1.0.7]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.5...v1.0.7
 [1.0.5]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.2...v1.0.3
