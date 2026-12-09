@@ -13,8 +13,9 @@ pub struct Saldo {
     pub ultimo_pago: Option<NaiveDate>,
 }
 
-/// Current balance of every active student (`id_grado = 0` → all grades),
-/// highest debt first.
+/// Current balance of every student, active or not (`id_grado = 0` → all
+/// grades), highest debt first. A deactivated student who still owes stays
+/// listed for collection (decision 2026-11-29).
 pub fn saldos(c: &Connection, id_grado: i64) -> rusqlite::Result<Vec<Saldo>> {
     let sql = format!(
         "SELECT {COLUMNAS},
@@ -25,7 +26,7 @@ pub fn saldos(c: &Connection, id_grado: i64) -> rusqlite::Result<Vec<Saldo>> {
                 (SELECT MAX(p.fecha_pago) FROM pagos p
                  WHERE p.id_estudiante = e.id_estudiante) AS ultimo_pago
          {DESDE}
-         WHERE e.esta_activo = 1 AND (?1 = 0 OR e.id_grado = ?1)
+         WHERE (?1 = 0 OR e.id_grado = ?1)
          ORDER BY saldo DESC, e.apellidos, e.nombres"
     );
     let mut stmt = c.prepare_cached(&sql)?;
@@ -59,13 +60,14 @@ mod tests {
 
         let todos = saldos(&c, 0).unwrap();
         let resumen: Vec<(i64, f64)> = todos.iter().map(|s| (s.estudiante.id, s.saldo)).collect();
-        // Ana 10.00 - 5.00 = 5.00, Luis 1.50; Rosa is inactive and excluded.
-        assert_eq!(resumen, vec![(1, 5.0), (2, 1.5)]);
+        // Ana 10.00 - 5.00 = 5.00, Luis 1.50; Rosa (inactive) owes nothing.
+        assert_eq!(resumen, vec![(1, 5.0), (2, 1.5), (3, 0.0)]);
         assert_eq!(
             todos[0].ultimo_pago.map(|f| f.to_string()),
             Some("2026-10-26".into())
         );
         assert_eq!(todos[1].ultimo_pago, None);
+        assert!(!todos[2].estudiante.esta_activo);
 
         let grado7 = saldos(&c, 7).unwrap();
         assert_eq!(grado7.len(), 1);

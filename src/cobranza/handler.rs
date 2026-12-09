@@ -41,7 +41,11 @@ pub async fn index(
         .call(move |c| repository::saldos(c, id_grado.unwrap_or(0)))
         .await?;
     let deudores: Vec<&Saldo> = saldos.iter().filter(|s| s.saldo > 0.005).collect();
-    let al_dia = saldos.len() - deudores.len();
+    // Deactivated students only matter while they owe.
+    let al_dia = saldos
+        .iter()
+        .filter(|s| s.estudiante.esta_activo && s.saldo <= 0.005)
+        .count();
     Ok(vista(&deudores, al_dia, id_grado))
 }
 
@@ -87,7 +91,10 @@ fn vista(deudores: &[&Saldo], al_dia: usize, id_grado: Option<i64>) -> Markup {
                                         (avatar(&s.estudiante.apellidos, true))
                                         div class="min-w-0 flex-1" {
                                             p class="line-clamp-2 text-[16px] leading-tight font-semibold text-gray-900 lg:truncate" { (s.estudiante.nombre_completo()) }
-                                            p class="mt-0.5 truncate text-[13px] text-ios-gray" { (s.estudiante.grado()) }
+                                            p class="mt-0.5 truncate text-[13px] text-ios-gray" {
+                                                (s.estudiante.grado())
+                                                @if !s.estudiante.esta_activo { " · " span class="font-semibold text-ios-red" { "Dado de baja" } }
+                                            }
                                             p class="truncate text-[12px] text-gray-400" {
                                                 @match s.ultimo_pago {
                                                     Some(fecha) => { "Último pago " (fechas::corta(fecha)) }

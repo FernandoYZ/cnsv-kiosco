@@ -4,6 +4,12 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Corregido
+
+- **Un estudiante dado de baja que todavía debe sigue en Cobranza.** Antes, al darlo de baja desaparecía de Cobranza y su deuda dejaba de sumar en «Total por cobrar», aunque seguía debiendo. Ahora sigue en la lista, marcado «Dado de baja», y su deuda cuenta en el total. Cuando termina de pagar, sale de la lista.
+
 ## [1.0.7] - 2026-12-09
 
 ### Cambiado
