@@ -4,6 +4,12 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Cambiado
+
+- **Íconos con un mismo estilo en toda la aplicación.** Las flechas de navegación, la lupa del buscador, el recibo, el botón «Compartir», la marca de pago registrado y los íconos de «sin resultados», «sin consumos» y de error ahora tienen el mismo estilo que el resto de los íconos.
+
 ## [1.0.4] - 2026-12-09
 
 ### Corregido
