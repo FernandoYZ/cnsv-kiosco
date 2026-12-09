@@ -4,6 +4,7 @@ use chrono::NaiveDate;
 use tokio_rusqlite::rusqlite::{self, Connection, TransactionBehavior};
 
 use super::repository;
+use crate::forms::CANTIDAD_MAXIMA;
 use crate::{estudiantes, productos};
 
 /// Saves what one student consumed on one day, in a single transaction.
@@ -14,11 +15,17 @@ use crate::{estudiantes, productos};
 /// day and its quantity goes down (keeping its sale price); otherwise it, like
 /// an unknown product, is skipped. Returns `None` when the
 /// student does not exist or is inactive (nothing is written).
+///
+/// `originales` holds the quantities the editor showed when it was opened.
+/// A product found there is saved as a difference (`current + new − shown`,
+/// kept within 0..=999), so two cashiers editing the same student at once do
+/// not overwrite each other. A product missing from it is saved as given.
 pub fn guardar_dia(
     c: &mut Connection,
     id_estudiante: i64,
     fecha: NaiveDate,
     cantidades: &[(i64, i64)],
+    originales: &HashMap<i64, i64>,
 ) -> rusqlite::Result<Option<usize>> {
     // IMMEDIATE takes the write lock up front, so another process writing the
     // same file cannot invalidate this read-then-write sequence midway.
@@ -34,19 +41,22 @@ pub fn guardar_dia(
         .collect();
 
     let mut cambios = 0;
-    for &(id_producto, cantidad) in cantidades {
+    for &(id_producto, nueva) in cantidades {
+        let filas = repository::filas_de_celda(&tx, id_estudiante, id_producto, fecha)?;
+        let actual: i64 = filas.iter().map(|f| f.cantidad).sum();
+        let cantidad = match originales.get(&id_producto) {
+            Some(&original) if nueva == original => continue,
+            Some(&original) => (actual + nueva - original).clamp(0, CANTIDAD_MAXIMA),
+            None => nueva,
+        };
         let precio = match precios.get(&id_producto) {
             Some(&precio) => precio,
             // Inactive (or unknown) product: it cannot be sold again, but what
             // was already sold can be lowered or removed at its sale price.
-            None => {
-                let filas = repository::filas_de_celda(&tx, id_estudiante, id_producto, fecha)?;
-                let actual: i64 = filas.iter().map(|f| f.cantidad).sum();
-                match filas.first() {
-                    Some(primera) if cantidad < actual => primera.precio,
-                    _ => continue,
-                }
-            }
+            None => match filas.first() {
+                Some(primera) if cantidad < actual => primera.precio,
+                _ => continue,
+            },
         };
         if actualizar_celda(&tx, id_estudiante, id_producto, fecha, cantidad, precio)? {
             cambios += 1;
@@ -96,6 +106,8 @@ mod tests {
     use chrono::NaiveDate;
     use tokio_rusqlite::rusqlite::{Connection, params};
 
+    use std::collections::HashMap;
+
     use super::guardar_dia;
     use crate::test_support::{conexion, conexion_heredada};
 
@@ -132,7 +144,10 @@ mod tests {
     #[test]
     fn registra_una_celda_nueva_con_el_precio_vigente() {
         let mut c = conexion();
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(1, 2)]).unwrap(), Some(1));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(1, 2)], &HashMap::new()).unwrap(),
+            Some(1)
+        );
         assert_eq!(celda(&c, 1, 1), vec![(2, 1.5, 3.0)]);
     }
 
@@ -140,7 +155,10 @@ mod tests {
     fn una_celda_sin_cambios_conserva_su_precio_de_venta() {
         let mut c = conexion();
         vender(&c, 1, 1, 2, 1.0);
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(1, 2)]).unwrap(), Some(0));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(1, 2)], &HashMap::new()).unwrap(),
+            Some(0)
+        );
         assert_eq!(celda(&c, 1, 1), vec![(2, 1.0, 2.0)]);
     }
 
@@ -148,7 +166,10 @@ mod tests {
     fn cambiar_la_cantidad_usa_el_precio_vigente() {
         let mut c = conexion();
         vender(&c, 1, 1, 2, 1.0);
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(1, 3)]).unwrap(), Some(1));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(1, 3)], &HashMap::new()).unwrap(),
+            Some(1)
+        );
         assert_eq!(celda(&c, 1, 1), vec![(3, 1.5, 4.5)]);
     }
 
@@ -156,7 +177,10 @@ mod tests {
     fn cantidad_cero_elimina_la_celda() {
         let mut c = conexion();
         vender(&c, 1, 1, 2, 1.5);
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(1, 0)]).unwrap(), Some(1));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(1, 0)], &HashMap::new()).unwrap(),
+            Some(1)
+        );
         assert!(celda(&c, 1, 1).is_empty());
     }
 
@@ -167,10 +191,16 @@ mod tests {
         vender(&c, 1, 1, 1, 1.0);
         vender(&c, 1, 1, 1, 1.0);
         // The editor shows the sum (2): saving it untouched writes nothing.
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(1, 2)]).unwrap(), Some(0));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(1, 2)], &HashMap::new()).unwrap(),
+            Some(0)
+        );
         assert_eq!(celda(&c, 1, 1).len(), 2);
         // Editing merges both rows into one.
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(1, 5)]).unwrap(), Some(1));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(1, 5)], &HashMap::new()).unwrap(),
+            Some(1)
+        );
         assert_eq!(celda(&c, 1, 1), vec![(5, 1.5, 7.5)]);
     }
 
@@ -178,7 +208,7 @@ mod tests {
     fn con_el_indice_unique_guardar_varias_veces_mantiene_una_fila_por_celda() {
         let mut c = conexion();
         for cantidad in [1, 3, 2] {
-            guardar_dia(&mut c, 1, dia(), &[(1, cantidad)]).unwrap();
+            guardar_dia(&mut c, 1, dia(), &[(1, cantidad)], &HashMap::new()).unwrap();
         }
         assert_eq!(celda(&c, 1, 1), vec![(2, 1.5, 3.0)]);
     }
@@ -198,8 +228,14 @@ mod tests {
     #[test]
     fn un_estudiante_inactivo_o_inexistente_no_escribe_nada() {
         let mut c = conexion();
-        assert_eq!(guardar_dia(&mut c, 3, dia(), &[(1, 2)]).unwrap(), None);
-        assert_eq!(guardar_dia(&mut c, 99, dia(), &[(1, 2)]).unwrap(), None);
+        assert_eq!(
+            guardar_dia(&mut c, 3, dia(), &[(1, 2)], &HashMap::new()).unwrap(),
+            None
+        );
+        assert_eq!(
+            guardar_dia(&mut c, 99, dia(), &[(1, 2)], &HashMap::new()).unwrap(),
+            None
+        );
         let filas: i64 = c
             .query_row("SELECT COUNT(*) FROM consumos", [], |r| r.get(0))
             .unwrap();
@@ -209,7 +245,14 @@ mod tests {
     #[test]
     fn productos_inactivos_o_desconocidos_se_ignoran() {
         let mut c = conexion();
-        let cambios = guardar_dia(&mut c, 1, dia(), &[(3, 2), (99, 1), (2, 1)]).unwrap();
+        let cambios = guardar_dia(
+            &mut c,
+            1,
+            dia(),
+            &[(3, 2), (99, 1), (2, 1)],
+            &HashMap::new(),
+        )
+        .unwrap();
         assert_eq!(cambios, Some(1));
         assert!(celda(&c, 1, 3).is_empty());
         assert_eq!(celda(&c, 1, 2), vec![(1, 5.0, 5.0)]);
@@ -221,7 +264,10 @@ mod tests {
     fn un_producto_inactivo_ya_vendido_se_puede_reducir_con_su_precio_de_venta() {
         let mut c = conexion();
         vender(&c, 1, 3, 3, 1.75);
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(3, 1)]).unwrap(), Some(1));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(3, 1)], &HashMap::new()).unwrap(),
+            Some(1)
+        );
         assert_eq!(celda(&c, 1, 3), vec![(1, 1.75, 1.75)]);
     }
 
@@ -229,7 +275,10 @@ mod tests {
     fn un_producto_inactivo_ya_vendido_se_puede_eliminar() {
         let mut c = conexion();
         vender(&c, 1, 3, 3, 1.75);
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(3, 0)]).unwrap(), Some(1));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(3, 0)], &HashMap::new()).unwrap(),
+            Some(1)
+        );
         assert!(celda(&c, 1, 3).is_empty());
     }
 
@@ -237,7 +286,10 @@ mod tests {
     fn un_producto_inactivo_ya_vendido_no_se_puede_aumentar() {
         let mut c = conexion();
         vender(&c, 1, 3, 3, 1.75);
-        assert_eq!(guardar_dia(&mut c, 1, dia(), &[(3, 5)]).unwrap(), Some(0));
+        assert_eq!(
+            guardar_dia(&mut c, 1, dia(), &[(3, 5)], &HashMap::new()).unwrap(),
+            Some(0)
+        );
         assert_eq!(celda(&c, 1, 3), vec![(3, 1.75, 5.25)]);
     }
 }

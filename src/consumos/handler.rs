@@ -20,6 +20,7 @@ use crate::{
     error::AppError,
     estudiantes::{self, Estudiante, Sector, grado_desde},
     fechas, forms,
+    pagos::envios::Envio,
     productos::{self, Producto},
     rutas,
     state::AppState,
@@ -278,18 +279,42 @@ pub async fn editor(
     // carries it, so saving returns there too.
     let sector = sector_de_vuelta(sector, grado_url, estudiante.id_grado);
     let grado = grado_url.or(estudiante.id_grado);
+    let token = state.envios_consumo.nuevo_token();
     Ok(vista_editor(
         &estudiante,
         fecha,
         sector,
         grado,
-        &productos,
-        &cantidades,
-        &historicos,
+        &token,
+        Lineas {
+            productos: &productos,
+            cantidades: &cantidades,
+            historicos: &historicos,
+        },
     ))
 }
 
-/// Fields: `fecha`, optional `sector` / `grado` (return target) and `cantidad_{id_producto}`.
+/// What the editor lists: active products with the day's quantities, and
+/// inactive products already sold that day.
+struct Lineas<'a> {
+    productos: &'a [Producto],
+    cantidades: &'a HashMap<i64, i64>,
+    historicos: &'a [Historico],
+}
+
+/// The product id in a field named `{prefijo}{id_producto}`.
+fn id_tras(nombre: &str, prefijo: &str) -> Option<i64> {
+    nombre.strip_prefix(prefijo)?.parse().ok()
+}
+
+/// Fields: `fecha`, optional `sector` / `grado` (return target),
+/// `cantidad_{id_producto}`, `original_{id_producto}` (the quantity the editor
+/// showed when opened) and `token` (one-time, issued with the editor).
+///
+/// Only a form with a valid token is saved by difference (see
+/// `service::guardar_dia`): that is not idempotent, so the token makes sure a
+/// resubmitted form is not applied twice. Without a token, the quantities are
+/// saved as given.
 pub async fn guardar(
     State(state): State<AppState>,
     Path(id_estudiante): Path<i64>,
@@ -298,30 +323,74 @@ pub async fn guardar(
     let mut fecha = None;
     let mut sector = None;
     let mut grado = None;
+    let mut token = None;
     let mut cantidades = Vec::new();
+    let mut originales = HashMap::new();
     for (nombre, valor) in &campos {
         match nombre.as_str() {
             "fecha" => fecha = Some(forms::fecha(valor, "Fecha")?),
             "sector" => sector = Sector::desde(valor),
             "grado" => grado = grado_desde(Some(valor)),
+            "token" => token = Some(forms::texto(valor, "Token", 128)?),
             _ => {
-                if let Some(id_producto) = nombre
-                    .strip_prefix("cantidad_")
-                    .and_then(|id| id.parse::<i64>().ok())
-                {
+                if let Some(id_producto) = id_tras(nombre, "cantidad_") {
                     cantidades.push((id_producto, forms::cantidad(valor)?));
+                } else if let Some(id_producto) = id_tras(nombre, "original_") {
+                    originales.insert(id_producto, forms::cantidad(valor)?);
                 }
             }
         }
     }
     let fecha = fecha.ok_or_else(|| AppError::BadRequest("Falta la fecha.".to_owned()))?;
 
-    state
-        .db
-        .call(move |c| service::guardar_dia(c, id_estudiante, fecha, &cantidades))
-        .await?
-        .ok_or(AppError::NotFound)?;
+    match token.as_deref().map(|t| state.envios_consumo.consumir(t)) {
+        Some(Envio::Nuevo) => {}
+        None => originales.clear(),
+        // Same form submitted again (e.g. app.js retrying after a network
+        // error): it was already saved, applying the difference again would
+        // count the sale twice.
+        Some(Envio::Duplicado) => {
+            tracing::warn!(id_estudiante, "duplicate consumption submission ignored");
+            let destino = destino(&state, id_estudiante, sector, grado, fecha).await?;
+            return Ok(Redirect::to(&format!("{destino}&ok=consumo-duplicado")));
+        }
+        // Forged, expired or from before a restart: whether it was already
+        // saved is unknown, so nothing is written.
+        Some(Envio::Invalido) => {
+            tracing::warn!(
+                id_estudiante,
+                "expired or unknown consumption token rejected"
+            );
+            let destino = destino(&state, id_estudiante, sector, grado, fecha).await?;
+            return Ok(Redirect::to(&format!("{destino}&ok=consumo-vencido")));
+        }
+    }
 
+    let guardado = state
+        .db
+        .call(move |c| service::guardar_dia(c, id_estudiante, fecha, &cantidades, &originales))
+        .await;
+    if !matches!(guardado, Ok(Some(_))) {
+        // Nothing was written: the same form may be submitted again.
+        if let Some(token) = &token {
+            state.envios_consumo.liberar(token);
+        }
+    }
+    guardado?.ok_or(AppError::NotFound)?;
+
+    let destino = destino(&state, id_estudiante, sector, grado, fecha).await?;
+    Ok(Redirect::to(&format!("{destino}&ok=consumo")))
+}
+
+/// Where saving returns: the sector or grade the editor came from, or the
+/// student's sector list when it came with neither.
+async fn destino(
+    state: &AppState,
+    id_estudiante: i64,
+    sector: Option<Sector>,
+    grado: Option<i64>,
+    fecha: NaiveDate,
+) -> Result<String, AppError> {
     let sector = match (sector, grado) {
         (None, None) => {
             let estudiante = state
@@ -332,8 +401,7 @@ pub async fn guardar(
         }
         _ => sector,
     };
-    let destino = url_volver(sector, grado, fecha);
-    Ok(Redirect::to(&format!("{destino}&ok=consumo")))
+    Ok(url_volver(sector, grado, fecha))
 }
 
 fn vista_editor(
@@ -341,9 +409,12 @@ fn vista_editor(
     fecha: NaiveDate,
     sector: Option<Sector>,
     grado: Option<i64>,
-    productos: &[Producto],
-    cantidades: &HashMap<i64, i64>,
-    historicos: &[Historico],
+    token: &str,
+    Lineas {
+        productos,
+        cantidades,
+        historicos,
+    }: Lineas,
 ) -> Markup {
     let volver = url_volver(sector, grado, fecha);
     let etiqueta_volver = match sector {
@@ -368,6 +439,7 @@ fn vista_editor(
                 form method="post" action=(format!("/consumos/{}", estudiante.id)) data-consumo-editor
                     class="lg:grid lg:grid-cols-12 lg:items-start lg:gap-8" {
                     input type="hidden" name="fecha" value=(fecha);
+                    input type="hidden" name="token" value=(token);
                     @if let Some(s) = sector { input type="hidden" name="sector" value=(s.clave()); }
                     @if let Some(g) = grado { input type="hidden" name="grado" value=(g); }
 
@@ -384,6 +456,7 @@ fn vista_editor(
                                 @let cantidad = cantidades.get(&p.id).copied().unwrap_or(0);
                                 div data-product data-price=(p.precio_unitario)
                                     class="flex items-center justify-between gap-4 border-b border-gray-200/70 px-4 py-4 transition-colors last:border-b-0 hover:bg-gray-50/50" {
+                                    input type="hidden" name=(format!("original_{}", p.id)) value=(cantidad);
                                     div class="min-w-0 flex-1" {
                                         p class="truncate font-bold text-gray-900 lg:text-lg" { (p.nombre) }
                                         p class="text-sm font-medium text-gray-500" { "S/ " (monto(p.precio_unitario)) }
@@ -411,6 +484,7 @@ fn vista_editor(
                                 @for h in historicos {
                                     div data-product data-price=(h.precio)
                                         class="flex items-center justify-between gap-4 border-b border-amber-200/70 px-4 py-4 last:border-b-0" {
+                                        input type="hidden" name=(format!("original_{}", h.id_producto)) value=(h.cantidad);
                                         div class="min-w-0 flex-1" {
                                             p class="truncate font-bold text-gray-700 lg:text-lg" { (h.nombre) }
                                             p class="text-sm font-medium text-gray-500" { "S/ " (monto(h.precio)) " · precio de venta" }

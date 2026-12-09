@@ -4,6 +4,13 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Corregido
+
+- **Dos personas editando al mismo estudiante ya no se pisan.** Si dos cajeros abrían a la vez el consumo del mismo estudiante y el mismo día, el que guardaba último borraba lo que había registrado el otro. Ahora cada uno guarda solo lo que cambió en su pantalla: si uno sube la gelatina y el otro agrega un broaster, quedan las dos ventas.
+- **Un consumo no se guarda dos veces si se corta la conexión.** Si la red fallaba justo después de guardar, el sistema reenviaba el formulario y la venta podía sumarse otra vez. Ahora cada formulario se guarda una sola vez: un reenvío muestra «Ese consumo ya estaba guardado: no se guardó de nuevo», y uno vencido o de antes de un reinicio no guarda nada y muestra «El formulario venció y el consumo no se guardó: vuelve a abrir al estudiante y regístralo».
+
 ## [1.0.6] - 2026-12-09
 
 ### Cambiado

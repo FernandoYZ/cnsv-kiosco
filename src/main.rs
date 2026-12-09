@@ -52,6 +52,7 @@ async fn run() -> Result<(), StartupError> {
     let state = AppState {
         db: db.clone(),
         envios_pago: Default::default(),
+        envios_consumo: Default::default(),
         auth: Auth::new(config.auth.cookie_segura),
     };
 

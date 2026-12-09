@@ -8,5 +8,8 @@ pub struct AppState {
     pub db: Connection,
     /// One-time tokens of the payment form (prevents double payments).
     pub envios_pago: EnviosRecientes,
+    /// One-time tokens of the consumption editor: saving by difference is not
+    /// idempotent, so a resubmitted form must not be applied twice.
+    pub envios_consumo: EnviosRecientes,
     pub auth: Auth,
 }

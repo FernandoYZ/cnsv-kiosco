@@ -124,6 +124,7 @@ pub async fn estado() -> AppState {
     AppState {
         db,
         envios_pago: EnviosRecientes::default(),
+        envios_consumo: EnviosRecientes::default(),
         auth: Auth::new(false),
     }
 }

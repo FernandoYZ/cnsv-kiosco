@@ -250,6 +250,10 @@ pub fn selector_dia(fecha: NaiveDate, url: impl Fn(NaiveDate) -> String) -> Mark
 pub fn mensaje_flash(codigo: Option<&str>) -> Option<&'static str> {
     Some(match codigo? {
         "consumo" => "Consumo guardado",
+        "consumo-duplicado" => "Ese consumo ya estaba guardado: no se guardó de nuevo",
+        "consumo-vencido" => {
+            "El formulario venció y el consumo no se guardó: vuelve a abrir al estudiante y regístralo"
+        }
         "pago" => "Abono registrado",
         "pago-duplicado" => "Ese abono ya estaba registrado: no se guardó de nuevo",
         "pago-vencido" => {

@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use crate::error::AppError;
 
 const MONTO_MAXIMO: f64 = 100_000.0;
-const CANTIDAD_MAXIMA: i64 = 999;
+pub const CANTIDAD_MAXIMA: i64 = 999;
 
 pub fn texto(valor: &str, campo: &str, max: usize) -> Result<String, AppError> {
     let valor = valor.trim();
