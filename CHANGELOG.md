@@ -10,6 +10,7 @@ La sección de cada versión se publica tal cual como notas de la Release en Git
 
 - **Un estudiante dado de baja que todavía debe sigue en Cobranza.** Antes, al darlo de baja desaparecía de Cobranza y su deuda dejaba de sumar en «Total por cobrar», aunque seguía debiendo. Ahora sigue en la lista, marcado «Dado de baja», y su deuda cuenta en el total. Cuando termina de pagar, sale de la lista.
 - **Consumos y abonos solo hasta hoy.** Se podía guardar un consumo o registrar un abono con fecha futura por un error al elegir la fecha; Cobranza ya los contaba, pero la semana y el comprobante no. Ahora una fecha posterior a hoy se rechaza con ««Fecha» no puede ser posterior a hoy.» y no se guarda nada.
+- **No se repiten estudiantes ni productos.** Se podía registrar dos veces al mismo estudiante en el mismo grado, o tener dos productos activos con el mismo nombre, y el consumo podía terminar en la fila equivocada. Ahora se rechaza, sin importar mayúsculas ni espacios, con «Ya existe un estudiante con ese nombre en ese grado.» o «Ya existe un producto activo con ese nombre.». Un producto dado de baja no impide crear otro con su nombre, pero no se puede reactivar mientras haya uno activo que se llame igual.
 
 ## [1.0.7] - 2026-12-09
 

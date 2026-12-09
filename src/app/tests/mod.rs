@@ -1,6 +1,7 @@
 //! HTTP tests of the whole router against an in-memory SQLite (component tests),
 //! one file per feature. This module holds the shared helpers.
 
+mod catalogos;
 mod consumos;
 mod estaticos;
 mod fechas_url;

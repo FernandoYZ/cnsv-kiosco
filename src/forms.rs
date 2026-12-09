@@ -56,6 +56,15 @@ pub fn fecha_hasta(valor: &str, campo: &str, hoy: NaiveDate) -> Result<NaiveDate
     Ok(fecha)
 }
 
+/// A name as compared for duplicates: case and spacing are ignored.
+pub fn clave(texto: &str) -> String {
+    texto
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 /// Grid quantity: empty means 0.
 pub fn cantidad(valor: &str) -> Result<i64, AppError> {
     let valor = valor.trim();

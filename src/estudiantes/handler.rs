@@ -77,15 +77,44 @@ pub async fn listar(
     ))
 }
 
+/// Another student (not `id`) with the same names in the same grade,
+/// ignoring case and spacing (decision 2026-11-29).
+fn repetido(
+    c: &tokio_rusqlite::rusqlite::Connection,
+    id: Option<i64>,
+    d: &DatosEstudiante,
+) -> tokio_rusqlite::rusqlite::Result<bool> {
+    let (nombres, apellidos) = (forms::clave(&d.nombres), forms::clave(&d.apellidos));
+    Ok(repository::todos(c)?.iter().any(|e| {
+        Some(e.id) != id
+            && e.id_grado == Some(d.id_grado)
+            && forms::clave(&e.nombres) == nombres
+            && forms::clave(&e.apellidos) == apellidos
+    }))
+}
+
+fn estudiante_repetido() -> AppError {
+    AppError::BadRequest("Ya existe un estudiante con ese nombre en ese grado.".to_owned())
+}
+
 pub async fn crear(
     State(state): State<AppState>,
     Form(form): Form<EstudianteForm>,
 ) -> Result<Redirect, AppError> {
     let datos = validar(&form)?;
-    state
+    let creado = state
         .db
-        .call(move |c| repository::insertar(c, &datos.nombres, &datos.apellidos, datos.id_grado))
+        .call(move |c| {
+            if repetido(c, None, &datos)? {
+                return Ok::<_, tokio_rusqlite::rusqlite::Error>(false);
+            }
+            repository::insertar(c, &datos.nombres, &datos.apellidos, datos.id_grado)?;
+            Ok(true)
+        })
         .await?;
+    if !creado {
+        return Err(estudiante_repetido());
+    }
     Ok(Redirect::to(&url_lista(
         grado_desde(form.filtro.as_deref()),
         "estudiante-creado",
@@ -101,9 +130,14 @@ pub async fn actualizar(
     let filas = state
         .db
         .call(move |c| {
+            if repetido(c, Some(id), &datos)? {
+                return Ok::<_, tokio_rusqlite::rusqlite::Error>(None);
+            }
             repository::actualizar(c, id, &datos.nombres, &datos.apellidos, datos.id_grado)
+                .map(Some)
         })
-        .await?;
+        .await?
+        .ok_or_else(estudiante_repetido)?;
     if filas == 0 {
         return Err(AppError::NotFound);
     }

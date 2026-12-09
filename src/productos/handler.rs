@@ -65,15 +65,41 @@ pub async fn listar(
     ))
 }
 
+/// Another active product (not `id`) with the same name, ignoring case and
+/// spacing (decision 2026-11-29): the editor would show two identical rows.
+fn repetido(
+    c: &tokio_rusqlite::rusqlite::Connection,
+    id: Option<i64>,
+    nombre: &str,
+) -> tokio_rusqlite::rusqlite::Result<bool> {
+    let clave = forms::clave(nombre);
+    Ok(repository::activos(c)?
+        .iter()
+        .any(|p| Some(p.id) != id && forms::clave(&p.nombre) == clave))
+}
+
+fn producto_repetido() -> AppError {
+    AppError::BadRequest("Ya existe un producto activo con ese nombre.".to_owned())
+}
+
 pub async fn crear(
     State(state): State<AppState>,
     Form(form): Form<ProductoForm>,
 ) -> Result<Redirect, AppError> {
     let (nombre, precio) = validar(&form)?;
-    state
+    let creado = state
         .db
-        .call(move |c| repository::insertar(c, &nombre, precio))
+        .call(move |c| {
+            if repetido(c, None, &nombre)? {
+                return Ok::<_, tokio_rusqlite::rusqlite::Error>(false);
+            }
+            repository::insertar(c, &nombre, precio)?;
+            Ok(true)
+        })
         .await?;
+    if !creado {
+        return Err(producto_repetido());
+    }
     Ok(Redirect::to("/productos?ok=producto-creado"))
 }
 
@@ -85,8 +111,14 @@ pub async fn actualizar(
     let (nombre, precio) = validar(&form)?;
     let filas = state
         .db
-        .call(move |c| repository::actualizar(c, id, &nombre, precio))
-        .await?;
+        .call(move |c| {
+            if repetido(c, Some(id), &nombre)? {
+                return Ok::<_, tokio_rusqlite::rusqlite::Error>(None);
+            }
+            repository::actualizar(c, id, &nombre, precio).map(Some)
+        })
+        .await?
+        .ok_or_else(producto_repetido)?;
     if filas == 0 {
         return Err(AppError::NotFound);
     }
@@ -101,8 +133,23 @@ pub async fn cambiar_estado(
     let activo = form.activo == 1;
     let filas = state
         .db
-        .call(move |c| repository::cambiar_estado(c, id, activo))
-        .await?;
+        .call(move |c| {
+            // Reactivating must not leave two active products with one name.
+            if activo {
+                let nombre = repository::todos(c)?
+                    .into_iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.nombre);
+                if let Some(nombre) = nombre
+                    && repetido(c, Some(id), &nombre)?
+                {
+                    return Ok::<_, tokio_rusqlite::rusqlite::Error>(None);
+                }
+            }
+            repository::cambiar_estado(c, id, activo).map(Some)
+        })
+        .await?
+        .ok_or_else(producto_repetido)?;
     if filas == 0 {
         return Err(AppError::NotFound);
     }
