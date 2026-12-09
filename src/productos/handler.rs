@@ -14,7 +14,7 @@ use crate::{
     state::AppState,
     templates::{
         components::{
-            Icono, encabezado, estado_vacio, icono, ios_nav, mensaje_flash, monto, soles,
+            Icono, encabezado, estado_vacio, icono, ios_nav, mensaje_flash, monto_campo, soles,
         },
         layout,
     },
@@ -156,7 +156,7 @@ fn fila_edicion(p: &Producto) -> Markup {
                     }
                     label class="block rounded-xl border border-gray-200 bg-white p-3" {
                         span class="mb-1 block text-[12px] font-bold text-gray-400 uppercase" { "Precio (S/)" }
-                        input type="number" name="precio_unitario" value=(monto(p.precio_unitario)) step="0.01" min="0.01" required inputmode="decimal"
+                        input type="number" name="precio_unitario" value=(monto_campo(p.precio_unitario)) step="0.01" min="0.01" required inputmode="decimal"
                             class="w-full border-none bg-transparent p-0 text-[17px] font-bold text-ios-blue";
                     }
                 }

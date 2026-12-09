@@ -212,7 +212,8 @@
         input.classList.toggle('text-gray-400', qty === 0);
         item.querySelector('[data-step="-1"]').classList.toggle('opacity-20', qty === 0);
       });
-      total.textContent = sum.toFixed(2);
+      // Same format as the server: `1,234.50`.
+      total.textContent = sum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     };
 
     editor.addEventListener('click', (event) => {

@@ -86,8 +86,28 @@ pub fn icono(icono: Icono, clase: &str) -> Markup {
     }
 }
 
-/// `12.50` (no currency symbol), rounded to cents and never `-0.00`.
+/// `1,234.50` (no currency symbol): thousands separated by commas, rounded to
+/// cents and never `-0.00`.
 pub fn monto(valor: f64) -> String {
+    let campo = monto_campo(valor);
+    let (signo, sin_signo) = match campo.strip_prefix('-') {
+        Some(resto) => ("-", resto),
+        None => ("", campo.as_str()),
+    };
+    let (enteros, centimos) = sin_signo.split_once('.').unwrap_or((sin_signo, "00"));
+    let mut agrupado = String::with_capacity(enteros.len() + enteros.len() / 3);
+    for (i, digito) in enteros.chars().enumerate() {
+        if i > 0 && (enteros.len() - i) % 3 == 0 {
+            agrupado.push(',');
+        }
+        agrupado.push(digito);
+    }
+    format!("{signo}{agrupado}.{centimos}")
+}
+
+/// `1500.00`: a value for `<input type="number">`, which rejects thousands
+/// separators. Rounded to cents and never `-0.00`.
+pub fn monto_campo(valor: f64) -> String {
     let redondeado = (valor * 100.0).round() / 100.0;
     let redondeado = if redondeado == 0.0 { 0.0 } else { redondeado };
     format!("{redondeado:.2}")
@@ -244,4 +264,54 @@ pub fn mensaje_flash(codigo: Option<&str>) -> Option<&'static str> {
         "producto-estado" => "Estado del producto actualizado",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::mil(1000.0, "1,000.00")]
+    #[case::ejemplo_del_usuario(9999.99, "9,999.99")]
+    #[case::millon(1_234_567.5, "1,234,567.50")]
+    fn los_montos_de_mil_o_mas_separan_los_miles_con_coma(
+        #[case] valor: f64,
+        #[case] esperado: &str,
+    ) {
+        assert_eq!(monto(valor), esperado);
+    }
+
+    #[rstest]
+    #[case::cero(0.0, "0.00")]
+    #[case::centimos(0.5, "0.50")]
+    #[case::bajo_mil(999.99, "999.99")]
+    fn los_montos_menores_a_mil_no_cambian(#[case] valor: f64, #[case] esperado: &str) {
+        assert_eq!(monto(valor), esperado);
+    }
+
+    #[test]
+    fn un_monto_negativo_conserva_el_signo_delante_de_los_miles() {
+        assert_eq!(monto(-1234.5), "-1,234.50");
+    }
+
+    #[test]
+    fn un_monto_que_redondea_a_cero_nunca_muestra_menos_cero() {
+        assert_eq!(monto(-0.001), "0.00");
+    }
+
+    #[test]
+    fn redondear_a_centimos_puede_llevar_el_monto_a_mil() {
+        assert_eq!(monto(999.999), "1,000.00");
+    }
+
+    #[test]
+    fn soles_antepone_el_simbolo_al_monto_con_miles() {
+        assert_eq!(soles(2500.0), "S/ 2,500.00");
+    }
+
+    #[test]
+    fn el_valor_de_un_campo_numerico_no_lleva_separador_de_miles() {
+        assert_eq!(monto_campo(1500.0), "1500.00");
+    }
 }
