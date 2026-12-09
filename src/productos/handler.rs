@@ -197,7 +197,7 @@ fn vista(
                                 }
                                 div class="ios-row" {
                                     label for="new-price" class="ios-label" { "Precio" }
-                                    div class="flex flex-1 items-center" {
+                                    div class="flex min-w-0 flex-1 items-center" {
                                         span class="mr-1 text-[17px] text-gray-400" { "S/" }
                                         input id="new-price" type="number" name="precio_unitario" step="0.01" min="0.01" placeholder="0.00" required inputmode="decimal"
                                             class="ios-input font-bold text-ios-blue";

@@ -252,7 +252,7 @@ fn vista_gestion(semana: &Semana, grado: Option<i64>, token: &str, flash: Option
                                 @if let Some(g) = grado { input type="hidden" name="grado" value=(g); }
                                 div class="ios-row" {
                                     label for="monto" class="ios-label text-gray-600" { "Monto" }
-                                    div class="flex flex-1 items-center" {
+                                    div class="flex min-w-0 flex-1 items-center" {
                                         span class="mr-1 text-[19px] font-semibold text-gray-400" { "S/" }
                                         input type="number" name="monto" id="monto" step="0.01" min="0.01" placeholder="0.00" required inputmode="decimal" autofocus
                                             class="ios-input text-[20px] font-bold tabular-nums text-ios-blue";
