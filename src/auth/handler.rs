@@ -83,6 +83,11 @@ pub async fn ingresar(
     request: Request,
 ) -> Result<Response, AppError> {
     let ip = limite::ip_cliente(&request);
+    // Read the body before taking the turn: a slow client must not delay the
+    // other logins of its IP (a school NAT shares one).
+    let Form(form) = Form::<LoginForm>::from_request(request, &state)
+        .await
+        .map_err(|_| AppError::BadRequest("Formulario no válido.".to_owned()))?;
     // Held until the attempt is recorded (see `LimiteIntentos::turno`).
     let _turno = state.auth.intentos.turno(&ip).await;
     if state.auth.intentos.bloqueado(&ip) {
@@ -90,9 +95,6 @@ pub async fn ingresar(
         let pagina = vista(&token.0, aviso("rate_limit"), "");
         return Ok((StatusCode::TOO_MANY_REQUESTS, pagina).into_response());
     }
-    let Form(form) = Form::<LoginForm>::from_request(request, &state)
-        .await
-        .map_err(|_| AppError::BadRequest("Formulario no válido.".to_owned()))?;
 
     let usuario = form.usuario.trim().to_owned();
     let nombre = usuario.clone();
