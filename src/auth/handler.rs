@@ -83,6 +83,8 @@ pub async fn ingresar(
     request: Request,
 ) -> Result<Response, AppError> {
     let ip = limite::ip_cliente(&request);
+    // Held until the attempt is recorded (see `LimiteIntentos::turno`).
+    let _turno = state.auth.intentos.turno(&ip).await;
     if state.auth.intentos.bloqueado(&ip) {
         tracing::warn!(%ip, "login blocked by rate limit");
         let pagina = vista(&token.0, aviso("rate_limit"), "");

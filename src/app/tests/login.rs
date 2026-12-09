@@ -330,3 +330,47 @@ async fn login_con_caracteres_especiales_codificados() {
     let r = enviar(&app, login("especial", codificada)).await;
     assert_eq!(redirige_a(&r), Some("/"));
 }
+
+/// Sends every request at once and returns the statuses.
+async fn a_la_vez(app: &axum::Router, requests: Vec<Request<Body>>) -> Vec<StatusCode> {
+    let mut tareas = tokio::task::JoinSet::new();
+    for r in requests {
+        let app = app.clone();
+        tareas.spawn(async move { enviar(&app, r).await.status() });
+    }
+    tareas.join_all().await
+}
+
+/// AUTH-LOG-012: concurrent attempts used to pass the check before any
+/// failure was recorded, so more than 5 passwords were evaluated.
+#[tokio::test]
+async fn diez_logins_incorrectos_a_la_vez_solo_evaluan_cinco_claves() {
+    let app = router(estado().await);
+    let estados = a_la_vez(
+        &app,
+        (0..10).map(|_| login_desde("10.9.9.9", "mal")).collect(),
+    )
+    .await;
+    let evaluados = estados
+        .iter()
+        .filter(|s| **s == StatusCode::UNAUTHORIZED)
+        .count();
+    let bloqueados = estados
+        .iter()
+        .filter(|s| **s == StatusCode::TOO_MANY_REQUESTS)
+        .count();
+    assert_eq!((evaluados, bloqueados), (5, 5), "{estados:?}");
+}
+
+/// AUTH-LOG-011: logins in flight are not failures.
+#[tokio::test]
+async fn tres_logins_correctos_y_tres_incorrectos_a_la_vez_no_se_bloquean() {
+    let app = router(estado().await);
+    let mut requests: Vec<_> = (0..3).map(|_| login_desde("10.8.8.8", CLAVE)).collect();
+    requests.extend((0..3).map(|_| login_desde("10.8.8.8", "mal")));
+    let estados = a_la_vez(&app, requests).await;
+    assert!(
+        !estados.contains(&StatusCode::TOO_MANY_REQUESTS),
+        "{estados:?}"
+    );
+}

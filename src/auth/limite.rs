@@ -13,9 +13,28 @@ const MAXIMO: usize = 5;
 const VENTANA: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Default)]
-pub struct LimiteIntentos(Arc<Mutex<HashMap<String, Vec<Instant>>>>);
+pub struct LimiteIntentos(Arc<Mutex<HashMap<String, Vec<Instant>>>>, Turnos);
+
+/// One lock per client IP, so that IP's attempts are handled one at a time.
+type Turnos = Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>;
 
 impl LimiteIntentos {
+    /// Waits for this IP's turn. Holding it while checking the limit, verifying
+    /// the password and recording the result keeps concurrent attempts from
+    /// all passing the check before any failure is recorded. Other IPs never wait.
+    pub async fn turno(&self, ip: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let candado = {
+            let mut turnos = self
+                .1
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Locks nobody holds or waits for (only the map refers to them) are dropped.
+            turnos.retain(|_, candado| Arc::strong_count(candado) > 1);
+            turnos.entry(ip.to_owned()).or_default().clone()
+        };
+        candado.lock_owned().await
+    }
+
     pub fn bloqueado(&self, ip: &str) -> bool {
         let mut fallos = self
             .0

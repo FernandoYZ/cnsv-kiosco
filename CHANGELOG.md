@@ -12,6 +12,10 @@ La sección de cada versión se publica tal cual como notas de la Release en Git
 - **Consumos y abonos solo hasta hoy.** Se podía guardar un consumo o registrar un abono con fecha futura por un error al elegir la fecha; Cobranza ya los contaba, pero la semana y el comprobante no. Ahora una fecha posterior a hoy se rechaza con ««Fecha» no puede ser posterior a hoy.» y no se guarda nada.
 - **No se repiten estudiantes ni productos.** Se podía registrar dos veces al mismo estudiante en el mismo grado, o tener dos productos activos con el mismo nombre, y el consumo podía terminar en la fila equivocada. Ahora se rechaza, sin importar mayúsculas ni espacios, con «Ya existe un estudiante con ese nombre en ese grado.» o «Ya existe un producto activo con ese nombre.». Un producto dado de baja no impide crear otro con su nombre, pero no se puede reactivar mientras haya uno activo que se llame igual.
 
+### Seguridad
+
+- **El límite de intentos de inicio de sesión ya no se puede esquivar.** Enviando muchos intentos a la vez desde la misma conexión se probaban más de 5 claves antes del bloqueo. Ahora los intentos de una misma conexión se procesan de a uno, así que nunca se prueban más de 5 claves cada 15 minutos. Los inicios de sesión correctos que llegan a la vez no se bloquean.
+
 ## [1.0.7] - 2026-12-09
 
 ### Cambiado
