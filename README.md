@@ -20,6 +20,7 @@ Es la reescritura en **Rust** de la versión original en Go. Trabaja sobre **la 
 - [Base de datos](#base-de-datos)
 - [Seguridad](#seguridad)
 - [Arquitectura](#arquitectura)
+- [Créditos](#créditos)
 
 ## Funcionalidades
 
@@ -175,6 +176,10 @@ cnsv-kiosco/
 | Estilos | Tailwind CSS v4 (CLI standalone, sin Node.js) |
 | JavaScript | Vanilla JS propio + [html-to-image](https://github.com/bubkoo/html-to-image) para los comprobantes |
 | Seguridad | `argon2`, `hmac` + `sha2`, `subtle` |
+
+## Créditos
+
+Los íconos son del [Solar Icon Set](https://github.com/480-Design/Solar-Icon-Set) de 480 Design, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Se usan sin cambios, como trazos SVG en `src/templates/components.rs`.
 
 ## Autor
 
