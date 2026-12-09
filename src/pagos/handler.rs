@@ -127,7 +127,7 @@ pub async fn registrar(
     Form(form): Form<PagoForm>,
 ) -> Result<Redirect, AppError> {
     let monto = forms::monto(&form.monto, "Monto")?;
-    let fecha = forms::fecha(&form.fecha_pago, "Fecha")?;
+    let fecha = forms::fecha_hasta(&form.fecha_pago, "Fecha", fechas::hoy())?;
     let token = forms::texto(&form.token, "Token", 128)?;
     let grado = grado_desde(form.grado.as_deref());
 

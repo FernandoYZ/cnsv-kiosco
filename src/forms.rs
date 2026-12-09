@@ -44,6 +44,18 @@ pub fn fecha(valor: &str, campo: &str) -> Result<NaiveDate, AppError> {
         .map_err(|_| AppError::BadRequest(format!("«{campo}» no es una fecha válida.")))
 }
 
+/// A date no later than `hoy`: sales and payments are recorded when they
+/// happen, never in advance (decision 2026-11-29).
+pub fn fecha_hasta(valor: &str, campo: &str, hoy: NaiveDate) -> Result<NaiveDate, AppError> {
+    let fecha = fecha(valor, campo)?;
+    if fecha > hoy {
+        return Err(AppError::BadRequest(format!(
+            "«{campo}» no puede ser posterior a hoy."
+        )));
+    }
+    Ok(fecha)
+}
+
 /// Grid quantity: empty means 0.
 pub fn cantidad(valor: &str) -> Result<i64, AppError> {
     let valor = valor.trim();
@@ -198,6 +210,17 @@ mod tests {
     #[case::maximo("999", 999)]
     fn cantidad_valida_se_acepta(#[case] entrada: &str, #[case] esperado: i64) {
         assert_eq!(cantidad(entrada).unwrap(), esperado);
+    }
+
+    #[test]
+    fn una_fecha_hasta_hoy_se_acepta_y_una_posterior_se_rechaza() {
+        let hoy = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        assert_eq!(fecha_hasta("2026-12-09", "Fecha", hoy).unwrap(), hoy);
+        assert!(fecha_hasta("2026-12-08", "Fecha", hoy).is_ok());
+        assert_eq!(
+            mensaje(fecha_hasta("2026-12-10", "Fecha", hoy)),
+            "«Fecha» no puede ser posterior a hoy."
+        );
     }
 
     #[rstest]

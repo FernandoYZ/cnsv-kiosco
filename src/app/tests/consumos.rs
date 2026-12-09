@@ -384,3 +384,21 @@ async fn un_producto_inactivo_sin_consumo_no_aparece_en_el_editor() {
     assert!(html.contains("Gelatina"));
     assert!(!html.contains("Antiguo"));
 }
+
+/// Decision 2026-11-29: consumption only up to today.
+#[tokio::test]
+async fn un_consumo_con_fecha_futura_se_rechaza_y_el_de_hoy_se_acepta() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    let app = router(estado.clone());
+    let hoy = crate::fechas::hoy();
+    for (fecha, esperado) in [
+        (hoy.succ_opt().unwrap(), StatusCode::BAD_REQUEST),
+        (hoy, StatusCode::SEE_OTHER),
+    ] {
+        let cuerpo = con_token(&estado, &format!("fecha={fecha}&original_1=0&cantidad_1=1"));
+        let respuesta = enviar(&app, post(&s, "/consumos/1", cuerpo)).await;
+        assert_eq!(respuesta.status(), esperado, "{fecha}");
+    }
+    assert_eq!(cantidad_de(&estado, 1).await, 1);
+}

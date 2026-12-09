@@ -175,3 +175,22 @@ async fn dos_envios_simultaneos_del_mismo_formulario_registran_un_solo_pago() {
     );
     assert_eq!(valor::<i64>(&estado, "SELECT COUNT(*) FROM pagos").await, 1);
 }
+
+/// Decision 2026-11-29: payments only up to today.
+#[tokio::test]
+async fn un_abono_con_fecha_futura_se_rechaza_y_el_de_hoy_se_acepta() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    let app = router(estado.clone());
+    let hoy = crate::fechas::hoy();
+    for (fecha, esperado) in [
+        (hoy.succ_opt().unwrap(), StatusCode::BAD_REQUEST),
+        (hoy, StatusCode::SEE_OTHER),
+    ] {
+        let token = estado.envios_pago.nuevo_token();
+        let cuerpo = format!("monto=2.00&fecha_pago={fecha}&token={token}");
+        let respuesta = enviar(&app, post(&s, "/pagos/1", cuerpo)).await;
+        assert_eq!(respuesta.status(), esperado, "{fecha}");
+    }
+    assert_eq!(valor::<i64>(&estado, "SELECT COUNT(*) FROM pagos").await, 1);
+}

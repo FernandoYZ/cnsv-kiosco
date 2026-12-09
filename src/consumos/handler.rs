@@ -328,7 +328,7 @@ pub async fn guardar(
     let mut originales = HashMap::new();
     for (nombre, valor) in &campos {
         match nombre.as_str() {
-            "fecha" => fecha = Some(forms::fecha(valor, "Fecha")?),
+            "fecha" => fecha = Some(forms::fecha_hasta(valor, "Fecha", fechas::hoy())?),
             "sector" => sector = Sector::desde(valor),
             "grado" => grado = grado_desde(Some(valor)),
             "token" => token = Some(forms::texto(valor, "Token", 128)?),
