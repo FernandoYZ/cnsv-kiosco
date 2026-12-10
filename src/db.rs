@@ -5,11 +5,12 @@ use tokio_rusqlite::{
     rusqlite::{self, OpenFlags},
 };
 
-use crate::error::StartupError;
+use crate::{error::StartupError, migraciones};
 
-/// Opens the existing database. It never creates a new file and never
-/// runs a schema: `database/database.db` is the source of truth.
-pub async fn open(path: &Path) -> Result<Connection, StartupError> {
+/// Opens the existing database and applies pending migrations (copying the
+/// database to `respaldos` first). It never creates a new file:
+/// `database/database.db` is the source of truth.
+pub async fn open(path: &Path, respaldos: &Path) -> Result<Connection, StartupError> {
     if !path.is_file() {
         return Err(StartupError::DatabaseMissing(path.to_path_buf()));
     }
@@ -20,24 +21,15 @@ pub async fn open(path: &Path) -> Result<Connection, StartupError> {
         | OpenFlags::SQLITE_OPEN_URI;
     let conn = Connection::open_with_flags(path, flags).await?;
     conn.call(configure).await?;
-    if !conn.call(migracion_001_aplicada).await? {
-        // The app still works (it merges legacy duplicates when a cell is
-        // edited), but the database does not prevent new duplicates yet.
-        tracing::warn!(
-            "migration 001 not applied: run `sqlite3 <db> < migrations/001_consumos_unique.sql` with the app stopped"
-        );
-    }
+    let respaldos = respaldos.to_path_buf();
+    conn.call(move |c| migraciones::migrar(c, &respaldos))
+        .await
+        .map_err(|e| match e {
+            tokio_rusqlite::Error::Error(e) => StartupError::Migracion(e),
+            otro => StartupError::Conexion(otro.to_string()),
+        })?;
     tracing::info!(path = %path.display(), "database initialized");
     Ok(conn)
-}
-
-/// True when the UNIQUE (student, product, day) index exists.
-fn migracion_001_aplicada(c: &mut rusqlite::Connection) -> rusqlite::Result<bool> {
-    c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'ux_consumos_celda')",
-        [],
-        |r| r.get(0),
-    )
 }
 
 fn configure(conn: &mut rusqlite::Connection) -> rusqlite::Result<()> {
@@ -58,18 +50,14 @@ pub async fn ping(conn: &Connection) -> Result<(), tokio_rusqlite::Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::migracion_001_aplicada;
-    use crate::test_support::{MIGRACION_001, conexion, conexion_heredada};
-
-    #[test]
-    fn detecta_si_la_migracion_001_esta_aplicada() {
-        assert!(migracion_001_aplicada(&mut conexion()).unwrap());
-        assert!(!migracion_001_aplicada(&mut conexion_heredada()).unwrap());
-    }
+    use crate::{
+        migraciones::version,
+        test_support::{MIGRACION_001, conexion_heredada},
+    };
 
     #[test]
     fn la_migracion_001_fusiona_duplicados_sin_cambiar_totales_y_es_idempotente() {
-        let mut c = conexion_heredada();
+        let c = conexion_heredada();
         c.execute_batch(
             "INSERT INTO consumos (id_estudiante, id_producto, cantidad, precio_unitario_venta, fecha_consumo) VALUES
                (1, 1, 1, 1.5, '2026-04-12'),
@@ -99,7 +87,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(fusionada, (1, 3));
-        assert!(migracion_001_aplicada(&mut c).unwrap());
+        assert_eq!(version(&c).unwrap(), 1);
 
         c.execute_batch(MIGRACION_001).unwrap();
         assert_eq!(resumen(&c), (3, 11.0, 5));

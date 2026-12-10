@@ -32,6 +32,10 @@ pub enum StartupError {
     DatabaseOpen(#[from] tokio_rusqlite::rusqlite::Error),
     #[error("database error: {0}")]
     Database(#[from] tokio_rusqlite::Error),
+    #[error("{0}")]
+    Migracion(#[from] crate::migraciones::MigracionError),
+    #[error("database connection error: {0}")]
+    Conexion(String),
     #[error("server I/O error: {0}")]
     Io(#[from] std::io::Error),
 }

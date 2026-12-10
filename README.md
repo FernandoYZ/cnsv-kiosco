@@ -119,15 +119,11 @@ El despliegue reinicia el servicio, así que se cierran las sesiones abiertas: c
 
 ## Base de datos
 
-- El esquema es el de la versión en Go, sin cambios de formato.
+- El esquema parte del de la versión en Go; los cambios viven en `migrations/`.
 - SQLite trabaja en modo WAL; los guardados de consumos usan transacciones `IMMEDIATE`.
-- Las migraciones son scripts SQL manuales en `migrations/`. Se aplican **con la aplicación detenida** y después de un backup:
-
-  ```bash
-  sqlite3 database/database.db < migrations/001_consumos_unique.sql
-  ```
-
-  Si la migración 001 falta, la aplicación lo avisa en el log al arrancar.
+- Las migraciones se aplican solas al arrancar. La versión del esquema se guarda en `PRAGMA user_version`. Antes de migrar, la aplicación copia la base en la carpeta de backups como `pre-migracion-NNN.db`, y esa copia nunca se borra sola. Cada migración corre en su propia transacción. Si una falla, la aplicación no arranca y el despliegue vuelve al binario anterior.
+- Una base con la 001 aplicada a mano (con el índice `ux_consumos_celda`) cuenta como versión 1.
+- Una migración nueva se agrega como `migrations/NNN_nombre.sql`, sin `BEGIN`/`COMMIT`, y se registra en `src/migraciones.rs`. Tiene que ser compatible hacia atrás (agregar columnas o índices; borrar o renombrar recién en una versión posterior), porque una vuelta atrás deja el binario anterior sobre el esquema nuevo.
 
 ## Seguridad
 
@@ -163,7 +159,7 @@ cnsv-kiosco/
 │   └── test_support.rs       # Esquema y datos de prueba
 ├── public/                   # Estáticos embebidos (CSS compilado, JS, íconos, manifest, sw.js)
 ├── styles/app.css            # Entrada de Tailwind
-├── migrations/               # Scripts SQL manuales
+├── migrations/               # Migraciones SQL (se aplican al arrancar)
 ├── config/default.toml
 └── database/                 # database.db y backups/ (fuera de git)
 ```

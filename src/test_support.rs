@@ -5,6 +5,7 @@ use tokio_rusqlite::rusqlite::Connection;
 
 use crate::{
     auth::{Auth, password},
+    migraciones,
     pagos::envios::EnviosRecientes,
     state::AppState,
 };
@@ -79,10 +80,10 @@ INSERT INTO estudiantes VALUES (1,'Ana','Alva',3,1), (2,'Luis','Bravo',7,1), (3,
 /// The real migration file, so tests run against the migrated schema.
 pub const MIGRACION_001: &str = include_str!("../migrations/001_consumos_unique.sql");
 
-/// Current production schema: legacy schema + migration 001 (UNIQUE cell index).
-pub fn preparar(c: &Connection) {
+/// Current schema: legacy schema + every migration, as the app leaves it at startup.
+pub fn preparar(c: &mut Connection) {
     preparar_heredada(c);
-    c.execute_batch(MIGRACION_001).expect("migration 001");
+    migraciones::aplicar_pendientes(c).expect("migrations");
 }
 
 /// Schema as it was before migration 001 (duplicates allowed), for tests
@@ -100,8 +101,8 @@ pub fn preparar_heredada(c: &Connection) {
 }
 
 pub fn conexion() -> Connection {
-    let c = Connection::open_in_memory().expect("in-memory db");
-    preparar(&c);
+    let mut c = Connection::open_in_memory().expect("in-memory db");
+    preparar(&mut c);
     c
 }
 

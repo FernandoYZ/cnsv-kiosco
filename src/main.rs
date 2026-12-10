@@ -12,6 +12,7 @@ mod error;
 mod estudiantes;
 mod fechas;
 mod forms;
+mod migraciones;
 mod pagos;
 mod productos;
 mod rutas;
@@ -47,7 +48,7 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), StartupError> {
     let config = Config::load()?;
-    let db = db::open(&config.database.path).await?;
+    let db = db::open(&config.database.path, &config.backup.directorio).await?;
     backup::programar(db.clone(), config.backup.clone());
     let state = AppState {
         db: db.clone(),
