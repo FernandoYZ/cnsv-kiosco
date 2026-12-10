@@ -194,3 +194,51 @@ async fn un_abono_con_fecha_futura_se_rechaza_y_el_de_hoy_se_acepta() {
     }
     assert_eq!(valor::<i64>(&estado, "SELECT COUNT(*) FROM pagos").await, 1);
 }
+
+// --- Comprobante: flechas para cambiar de semana ---
+
+use crate::fechas;
+
+async fn html_comprobante(ruta: &str) -> String {
+    let estado = estado().await;
+    let s = editor(&estado);
+    texto(enviar(&router(estado), get(&s, ruta)).await).await
+}
+
+#[tokio::test]
+async fn el_comprobante_enlaza_la_semana_anterior_y_la_siguiente_conservando_el_grado() {
+    let html = html_comprobante("/comprobante/1?fecha=2026-10-21&grado=3").await;
+    assert!(html.contains(
+        r#"href="/comprobante/1?fecha=2026-10-12&amp;grado=3" aria-label="Semana anterior""#
+    ));
+    assert!(html.contains(
+        r#"href="/comprobante/1?fecha=2026-10-26&amp;grado=3" aria-label="Semana siguiente""#
+    ));
+}
+
+#[tokio::test]
+async fn las_flechas_del_comprobante_abierto_desde_cobranza_siguen_volviendo_a_cobranza() {
+    let html = html_comprobante("/comprobante/1?fecha=2026-10-19&grado=3&desde=cobranza").await;
+    assert!(
+        html.contains(r#"href="/comprobante/1?fecha=2026-10-12&amp;grado=3&amp;desde=cobranza""#)
+    );
+    assert!(
+        html.contains(r#"href="/comprobante/1?fecha=2026-10-26&amp;grado=3&amp;desde=cobranza""#)
+    );
+}
+
+#[tokio::test]
+async fn el_comprobante_de_la_semana_actual_no_avanza_a_una_semana_futura() {
+    let lunes = fechas::lunes_de(fechas::hoy());
+    let html = html_comprobante(&format!("/comprobante/1?fecha={lunes}&grado=3")).await;
+    let siguiente = fechas::sumar_dias(lunes, 7);
+    assert!(!html.contains(&format!("fecha={siguiente}")));
+    assert!(html.contains(r#"aria-label="Semana anterior""#));
+}
+
+#[tokio::test]
+async fn las_flechas_quedan_fuera_de_la_imagen_del_comprobante() {
+    let html = html_comprobante("/comprobante/1?fecha=2026-10-19&grado=3").await;
+    let imagen = html.find(r#"id="comprobante""#).unwrap();
+    assert!(html.find(r#"aria-label="Semana anterior""#).unwrap() < imagen);
+}

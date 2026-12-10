@@ -340,14 +340,42 @@ pub async fn comprobante(
 ) -> Result<Markup, AppError> {
     let semana = semana(&state, id_estudiante, q.fecha.as_deref()).await?;
     let grado = Grupo::desde(q.grado.as_deref()).or(semana.estudiante.grupo());
-    let volver = match q.desde.as_deref() {
-        Some("cobranza") => "/cobranza".to_owned(),
-        _ => rutas::semana(semana.lunes, grado),
+    let desde_cobranza = q.desde.as_deref() == Some("cobranza");
+    let volver = if desde_cobranza {
+        "/cobranza".to_owned()
+    } else {
+        rutas::semana(semana.lunes, grado)
     };
-    Ok(vista_comprobante(&semana, &volver))
+    // The arrows keep the group and where the receipt was opened from.
+    let otra_semana = |dias: i64| {
+        let ruta = rutas::comprobante(
+            semana.estudiante.id,
+            fechas::sumar_dias(semana.lunes, dias),
+            grado,
+        );
+        if desde_cobranza {
+            format!("{ruta}&desde=cobranza")
+        } else {
+            ruta
+        }
+    };
+    let anterior = otra_semana(-7);
+    // Never past the current week: there is nothing to charge there yet.
+    let siguiente = (semana.lunes < fechas::lunes_de(fechas::hoy())).then(|| otra_semana(7));
+    Ok(vista_comprobante(
+        &semana,
+        &volver,
+        &anterior,
+        siguiente.as_deref(),
+    ))
 }
 
-fn vista_comprobante(semana: &Semana, volver: &str) -> Markup {
+fn vista_comprobante(
+    semana: &Semana,
+    volver: &str,
+    anterior: &str,
+    siguiente: Option<&str>,
+) -> Markup {
     // Consumption arrives ordered by date: group consecutive lines per day.
     let por_dia: Vec<&[ConsumoDetalle]> = semana
         .consumos
@@ -381,6 +409,20 @@ fn vista_comprobante(semana: &Semana, volver: &str) -> Markup {
                             class="flex items-center gap-2 rounded-lg border border-blue-700/20 bg-gradient-to-b from-blue-500 to-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-md transition-all duration-150 hover:from-blue-600 hover:to-blue-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60" {
                             span { "📋 Copiar" }
                         }
+                    }
+                }
+                // Outside #comprobante so the arrows never show in the shared image.
+                div class="mb-3 flex items-center justify-between gap-2" {
+                    a href=(anterior) aria-label="Semana anterior" class="flex h-10 w-10 items-center justify-center rounded-full border border-gray-200/50 bg-white/70 text-gray-700 shadow-sm transition-all duration-150 hover:bg-white/90 active:scale-95" {
+                        (icono(Icono::ChevronIzquierda, "h-5 w-5"))
+                    }
+                    span class="text-sm font-medium text-gray-700" { (fechas::etiqueta_semana(semana.lunes)) }
+                    @if let Some(siguiente) = siguiente {
+                        a href=(siguiente) aria-label="Semana siguiente" class="flex h-10 w-10 items-center justify-center rounded-full border border-gray-200/50 bg-white/70 text-gray-700 shadow-sm transition-all duration-150 hover:bg-white/90 active:scale-95" {
+                            (icono(Icono::ChevronDerecha, "h-5 w-5"))
+                        }
+                    } @else {
+                        span aria-hidden="true" class="h-10 w-10" {}
                     }
                 }
                 div id="comprobante" class="overflow-hidden rounded-lg border-2 border-gray-800 bg-white shadow-lg" {

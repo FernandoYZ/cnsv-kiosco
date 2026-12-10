@@ -4,6 +4,12 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Agregado
+
+- **Cambiar de semana desde el comprobante.** Las flechas ‹ › de arriba muestran el comprobante de la semana anterior o la siguiente sin volver a la tabla semanal. Conservan el grado y, si lo abriste desde **Cobranza**, «← Volver» sigue regresando ahí. No avanzan más allá de la semana actual, y no aparecen en la imagen que se comparte o se copia.
+
 ## [1.0.9] - 2026-12-10
 
 ### Agregado
