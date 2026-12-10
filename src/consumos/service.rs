@@ -186,8 +186,12 @@ mod tests {
 
     #[test]
     fn duplicados_heredados_se_respetan_si_no_cambian_y_se_fusionan_al_editar() {
-        // A database copied from the VPS before migration 001 may still have duplicates.
+        // A database from before migration 001 may still have duplicates.
+        // Startup now applies 001, but the service still copes with them;
+        // 002 adds the column the student query reads.
         let mut c = conexion_heredada();
+        c.execute_batch(include_str!("../../migrations/002_profesores.sql"))
+            .unwrap();
         vender(&c, 1, 1, 1, 1.0);
         vender(&c, 1, 1, 1, 1.0);
         // The editor shows the sum (2): saving it untouched writes nothing.

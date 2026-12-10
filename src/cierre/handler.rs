@@ -71,12 +71,13 @@ fn vista(
                 div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4" {
                     (tarjeta("Vendido", &soles(totales.vendido), "text-gray-900"))
                     (tarjeta("Cobrado", &soles(cobrado), "text-ios-green"))
-                    (tarjeta("Alumnos atendidos", &totales.atendidos.to_string(), "text-gray-900"))
+                    (tarjeta("Clientes atendidos", &totales.atendidos.to_string(), "text-gray-900"))
                     (tarjeta("Unidades", &totales.unidades.to_string(), "text-gray-900"))
                 }
                 div class="ios-card mb-6 divide-y divide-gray-100 text-[15px]" {
                     div class="flex justify-between px-5 py-3" { span class="text-gray-500" { "Sector Menor" } span class="font-semibold tabular-nums" { (soles(totales.sector_menor)) } }
                     div class="flex justify-between px-5 py-3" { span class="text-gray-500" { "Sector Mayor" } span class="font-semibold tabular-nums" { (soles(totales.sector_mayor)) } }
+                    div class="flex justify-between px-5 py-3" { span class="text-gray-500" { "Profesores" } span class="font-semibold tabular-nums" { (soles(totales.profesores)) } }
                 }
                 div class="grid gap-6 lg:grid-cols-2" {
                     section {

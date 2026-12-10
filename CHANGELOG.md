@@ -4,6 +4,20 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Agregado
+
+- **Fiado a profesores.** Los profesores compran al fiado igual que los estudiantes. Se registran en **Estudiantes** eligiendo «Profesor» en lugar del grado; no puede haber dos profesores con el mismo nombre («Ya existe un profesor con ese nombre.»).
+  - **Registro** tiene una tarjeta **Profesores** con la lista del día, el mismo editor de consumos y su propio «Resumen del día».
+  - La tabla semanal de **Inicio** tiene una pestaña **Profesores**, desde donde se registran sus pagos y se ve su comprobante, que dice «Tipo: Profesor» en lugar del grado.
+  - **Cobranza** los incluye y se puede filtrar por **Profesores**. El mensaje para compartir va dirigido al profesor.
+  - **Cierre** muestra lo vendido a **Profesores** aparte de los sectores Menor y Mayor. La tarjeta «Alumnos atendidos» pasa a llamarse «Clientes atendidos».
+
+### Cambiado
+
+- **La base de datos se actualiza sola al publicar una versión.** Antes de actualizarla se guarda una copia completa en la carpeta de backups (`pre-migracion-NNN.db`). Si la actualización falla, la versión nueva no arranca y queda funcionando la anterior.
+
 ## [1.0.8] - 2026-12-09
 
 ### Corregido

@@ -168,12 +168,13 @@ pub fn resumen_diario(
 ) -> rusqlite::Result<Vec<LineaResumen>> {
     let sql = format!(
         "SELECT e.id_estudiante, e.nombres, e.apellidos,
-                g.anio_grado || ' ' || g.nivel_grado AS nombre_grado,
+                CASE WHEN e.tipo = 'profesor' THEN 'Profesor'
+                     ELSE COALESCE(g.anio_grado || ' ' || g.nivel_grado, 'Sin grado') END AS nombre_grado,
                 p.nombre AS nombre_producto,
                 c.cantidad
          FROM consumos c
          JOIN estudiantes e ON c.id_estudiante = e.id_estudiante
-         JOIN grados g      ON e.id_grado = g.id_grado
+         LEFT JOIN grados g ON e.id_grado = g.id_grado
          JOIN productos p   ON c.id_producto = p.id_producto
          WHERE c.fecha_consumo = ?1
            AND {}

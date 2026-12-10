@@ -13,7 +13,7 @@ use crate::{
     assets,
     consumos::{self, repository::ConsumoDetalle},
     error::AppError,
-    estudiantes::{self, Estudiante, grado_desde},
+    estudiantes::{self, Estudiante, Grupo},
     fechas, forms, rutas,
     state::AppState,
     templates::{
@@ -111,7 +111,7 @@ pub async fn gestion(
     Query(q): Query<SemanaQuery>,
 ) -> Result<Markup, AppError> {
     let semana = semana(&state, id_estudiante, q.fecha.as_deref()).await?;
-    let grado = grado_desde(q.grado.as_deref()).or(semana.estudiante.id_grado);
+    let grado = Grupo::desde(q.grado.as_deref()).or(semana.estudiante.grupo());
     let token = state.envios_pago.nuevo_token();
     Ok(vista_gestion(
         &semana,
@@ -129,7 +129,7 @@ pub async fn registrar(
     let monto = forms::monto(&form.monto, "Monto")?;
     let fecha = forms::fecha_hasta(&form.fecha_pago, "Fecha", fechas::hoy())?;
     let token = forms::texto(&form.token, "Token", 128)?;
-    let grado = grado_desde(form.grado.as_deref());
+    let grado = Grupo::desde(form.grado.as_deref());
 
     match state.envios_pago.consumir(&token) {
         Envio::Nuevo => {}
@@ -191,7 +191,7 @@ pub async fn eliminar(
         return Err(AppError::NotFound);
     }
     let semana = fechas::parse_o_hoy(Some(&form.semana));
-    let grado = grado_desde(form.grado.as_deref());
+    let grado = Grupo::desde(form.grado.as_deref());
     Ok(Redirect::to(&format!(
         "{}&ok=pago-eliminado",
         rutas::pagos(id_estudiante, semana, grado)
@@ -206,7 +206,12 @@ fn color_saldo(total: f64) -> &'static str {
     }
 }
 
-fn vista_gestion(semana: &Semana, grado: Option<i64>, token: &str, flash: Option<&str>) -> Markup {
+fn vista_gestion(
+    semana: &Semana,
+    grado: Option<Grupo>,
+    token: &str,
+    flash: Option<&str>,
+) -> Markup {
     let id = semana.estudiante.id;
     let total = semana.total();
     let pagado = semana.pagado();
@@ -334,7 +339,7 @@ pub async fn comprobante(
     Query(q): Query<SemanaQuery>,
 ) -> Result<Markup, AppError> {
     let semana = semana(&state, id_estudiante, q.fecha.as_deref()).await?;
-    let grado = grado_desde(q.grado.as_deref()).or(semana.estudiante.id_grado);
+    let grado = Grupo::desde(q.grado.as_deref()).or(semana.estudiante.grupo());
     let volver = match q.desde.as_deref() {
         Some("cobranza") => "/cobranza".to_owned(),
         _ => rutas::semana(semana.lunes, grado),
@@ -389,7 +394,7 @@ fn vista_comprobante(semana: &Semana, volver: &str) -> Markup {
                             span class="text-right font-bold text-gray-900" { (nombre) }
                         }
                         div class="flex justify-between gap-4" {
-                            span class="text-[10px] font-medium text-gray-600 uppercase" { "Grado:" }
+                            span class="text-[10px] font-medium text-gray-600 uppercase" { (if semana.estudiante.es_profesor { "Tipo:" } else { "Grado:" }) }
                             span class="font-medium text-gray-800" { (semana.estudiante.grado()) }
                         }
                         div class="flex justify-between gap-4" {

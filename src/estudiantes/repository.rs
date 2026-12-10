@@ -1,11 +1,16 @@
 use tokio_rusqlite::rusqlite::{self, Connection, OptionalExtension, Row, params};
 
-use super::{Estudiante, Sector};
+use super::{Estudiante, Grupo, Sector};
 
-/// Columns read by `mapear`, in order; other queries may append their own.
+/// Columns read by `mapear`, in order; other queries may append their own
+/// starting at index `ANCHO`.
 pub const COLUMNAS: &str = "e.id_estudiante, e.nombres, e.apellidos, e.id_grado, e.esta_activo,
-       g.anio_grado || ' ' || g.nivel_grado AS nombre_grado";
+       g.anio_grado || ' ' || g.nivel_grado AS nombre_grado, e.tipo = 'profesor'";
+pub const ANCHO: usize = 7;
 pub const DESDE: &str = "FROM estudiantes e LEFT JOIN grados g ON e.id_grado = g.id_grado";
+
+/// Teachers sort after every grade.
+const ORDEN_GRUPO: &str = "e.tipo, g.nivel_grado, g.nombre_grado";
 
 pub fn mapear(row: &Row) -> rusqlite::Result<Estudiante> {
     Ok(Estudiante {
@@ -15,26 +20,36 @@ pub fn mapear(row: &Row) -> rusqlite::Result<Estudiante> {
         id_grado: row.get(3)?,
         esta_activo: row.get(4)?,
         nombre_grado: row.get(5)?,
+        es_profesor: row.get(6)?,
     })
 }
 
-/// ObtenerEstudiantesPorGrado / ObtenerEstudiantesActivos (`id_grado = 0` → all grades).
-pub fn activos_por_grado(c: &Connection, id_grado: i64) -> rusqlite::Result<Vec<Estudiante>> {
+/// SQL condition selecting a group, built from constants, never from user input.
+pub fn condicion_grupo(grupo: Grupo) -> String {
+    match grupo {
+        Grupo::Grado(id) => format!("(e.tipo = 'estudiante' AND e.id_grado = {id})"),
+        Grupo::Profesores => "e.tipo = 'profesor'".to_owned(),
+    }
+}
+
+/// Active people of one group, by name.
+pub fn activos_del_grupo(c: &Connection, grupo: Grupo) -> rusqlite::Result<Vec<Estudiante>> {
     let sql = format!(
         "SELECT {COLUMNAS} {DESDE}
-         WHERE e.esta_activo = 1 AND (?1 = 0 OR e.id_grado = ?1)
-         ORDER BY g.nivel_grado, g.nombre_grado, e.apellidos, e.nombres"
+         WHERE e.esta_activo = 1 AND {}
+         ORDER BY e.apellidos, e.nombres",
+        condicion_grupo(grupo)
     );
     let mut stmt = c.prepare_cached(&sql)?;
 
-    stmt.query_map([id_grado], mapear)?.collect()
+    stmt.query_map([], mapear)?.collect()
 }
 
 /// ObtenerTodosEstudiantes: active first.
 pub fn todos(c: &Connection) -> rusqlite::Result<Vec<Estudiante>> {
     let sql = format!(
         "SELECT {COLUMNAS} {DESDE}
-         ORDER BY e.esta_activo DESC, g.nivel_grado, g.nombre_grado, e.apellidos, e.nombres"
+         ORDER BY e.esta_activo DESC, {ORDEN_GRUPO}, e.apellidos, e.nombres"
     );
     let mut stmt = c.prepare_cached(&sql)?;
 
@@ -60,31 +75,38 @@ pub fn activos_por_sector(c: &Connection, sector: Sector) -> rusqlite::Result<Ve
     stmt.query_map([], mapear)?.collect()
 }
 
-/// InsertarEstudiante: new students are active.
+fn tipo(grupo: Grupo) -> &'static str {
+    match grupo {
+        Grupo::Grado(_) => "estudiante",
+        Grupo::Profesores => "profesor",
+    }
+}
+
+/// InsertarEstudiante: new students and teachers are active.
 pub fn insertar(
     c: &Connection,
     nombres: &str,
     apellidos: &str,
-    id_grado: i64,
+    grupo: Grupo,
 ) -> rusqlite::Result<i64> {
     c.execute(
-        "INSERT INTO estudiantes (nombres, apellidos, id_grado, esta_activo) VALUES (?1, ?2, ?3, 1)",
-        params![nombres, apellidos, id_grado],
+        "INSERT INTO estudiantes (nombres, apellidos, id_grado, tipo, esta_activo) VALUES (?1, ?2, ?3, ?4, 1)",
+        params![nombres, apellidos, grupo.id_grado(), tipo(grupo)],
     )?;
     Ok(c.last_insert_rowid())
 }
 
-/// ActualizarEstudiante.
+/// ActualizarEstudiante (a student can become a teacher and back).
 pub fn actualizar(
     c: &Connection,
     id: i64,
     nombres: &str,
     apellidos: &str,
-    id_grado: i64,
+    grupo: Grupo,
 ) -> rusqlite::Result<usize> {
     c.execute(
-        "UPDATE estudiantes SET nombres = ?1, apellidos = ?2, id_grado = ?3 WHERE id_estudiante = ?4",
-        params![nombres, apellidos, id_grado, id],
+        "UPDATE estudiantes SET nombres = ?1, apellidos = ?2, id_grado = ?3, tipo = ?4 WHERE id_estudiante = ?5",
+        params![nombres, apellidos, grupo.id_grado(), tipo(grupo), id],
     )
 }
 

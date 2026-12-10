@@ -18,7 +18,7 @@ use super::{
 use crate::{
     auth::sesion::Sesion,
     error::AppError,
-    estudiantes::{self, Estudiante, Sector, grado_desde},
+    estudiantes::{self, Estudiante, Grupo, Sector},
     fechas, forms,
     pagos::envios::Envio,
     productos::{self, Producto},
@@ -58,18 +58,18 @@ fn url_sector(sector: Sector, fecha: NaiveDate) -> String {
 /// user without edit permission cannot open.
 fn sector_de_vuelta(
     sector: Option<Sector>,
-    grado: Option<i64>,
-    id_grado_estudiante: Option<i64>,
+    grado: Option<Grupo>,
+    grupo_estudiante: Option<Grupo>,
 ) -> Option<Sector> {
     match (sector, grado) {
         (Some(sector), _) => Some(sector),
         (None, Some(_)) => None,
-        (None, None) => id_grado_estudiante.and_then(Sector::de_grado),
+        (None, None) => grupo_estudiante.and_then(Sector::de_grupo),
     }
 }
 
 /// Where the editor returns: the sector list or the weekly table.
-fn url_volver(sector: Option<Sector>, grado: Option<i64>, fecha: NaiveDate) -> String {
+fn url_volver(sector: Option<Sector>, grado: Option<Grupo>, fecha: NaiveDate) -> String {
     match (sector, grado) {
         (Some(sector), _) => url_sector(sector, fecha),
         (None, grado) => rutas::semana(fecha, grado),
@@ -133,6 +133,7 @@ pub async fn inicio(Extension(sesion): Extension<Sesion>) -> Markup {
                 div class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3" {
                     (tarjeta("/registro/menor", Icono::Estudiantes, "bg-indigo-50 text-indigo-600 group-active:bg-indigo-600 group-active:text-white", "Sector Menor", html! { "Primaria y Bajos" br; "Secundaria" }, true))
                     (tarjeta("/registro/mayor", Icono::Estudiantes, "bg-blue-50 text-blue-600 group-active:bg-blue-600 group-active:text-white", "Sector Mayor", html! { "3ro a 5to de" br; "Secundaria" }, true))
+                    (tarjeta("/registro/profesores", Icono::Estudiantes, "bg-teal-50 text-teal-600 group-active:bg-teal-600 group-active:text-white", "Profesores", html! { "Consumo al fiado" br; "de profesores" }, true))
                     (tarjeta("/productos", Icono::Productos, "bg-orange-50 text-orange-600 group-active:bg-orange-600 group-active:text-white", "Productos", html! { "Configurar precios" br; "y existencias" }, false))
                 }
             }
@@ -189,7 +190,7 @@ fn vista_sector(
             div class="mx-auto mb-4 max-w-2xl px-3 pt-4 sm:mb-6 sm:px-4 sm:pt-6 lg:max-w-6xl" {
                 h1 class="text-2xl leading-tight font-bold tracking-tight text-gray-900 sm:text-3xl lg:text-[34px]" { "Consumo" }
                 p class="mt-1 text-[15px] font-medium text-ios-gray sm:mt-2 sm:text-[17px]" {
-                    "Selecciona un estudiante para registrar · " (con_consumo) " de " (estudiantes.len()) " con consumo"
+                    "Selecciona " (if sector == Sector::Profesores { "un profesor" } else { "un estudiante" }) " para registrar · " (con_consumo) " de " (estudiantes.len()) " con consumo"
                 }
             }
             div data-student-filter class="mx-auto max-w-2xl px-3 pb-10 sm:px-4 lg:max-w-6xl" {
@@ -203,11 +204,13 @@ fn vista_sector(
                                     input data-filter-search type="search" placeholder="Nombre..." aria-label="Buscar estudiante"
                                         class="flex-1 border-none bg-transparent text-[17px] placeholder-gray-400";
                                 }
-                                div class="bg-gray-50/50 p-3 sm:p-4" {
-                                    div class="no-scrollbar flex gap-2 overflow-x-auto pb-1" {
-                                        button type="button" data-filter-grade="" class="pill pill-active" { "Todos" }
-                                        @for g in sector.grados() {
-                                            button type="button" data-filter-grade=(g.nombre) class="pill" { (g.nombre) }
+                                @if sector.grados().next().is_some() {
+                                    div class="bg-gray-50/50 p-3 sm:p-4" {
+                                        div class="no-scrollbar flex gap-2 overflow-x-auto pb-1" {
+                                            button type="button" data-filter-grade="" class="pill pill-active" { "Todos" }
+                                            @for g in sector.grados() {
+                                                button type="button" data-filter-grade=(g.nombre) class="pill" { (g.nombre) }
+                                            }
                                         }
                                     }
                                 }
@@ -273,12 +276,12 @@ pub async fn editor(
         })
         .await?;
     let estudiante = estudiante.ok_or(AppError::NotFound)?;
-    let grado_url = grado_desde(q.grado.as_deref());
+    let grado_url = Grupo::desde(q.grado.as_deref());
     // Decided before defaulting the grade: opened without sector or grade, the
     // editor returns to the student's sector list. The form's hidden `sector`
     // carries it, so saving returns there too.
-    let sector = sector_de_vuelta(sector, grado_url, estudiante.id_grado);
-    let grado = grado_url.or(estudiante.id_grado);
+    let sector = sector_de_vuelta(sector, grado_url, estudiante.grupo());
+    let grado = grado_url.or(estudiante.grupo());
     let token = state.envios_consumo.nuevo_token();
     Ok(vista_editor(
         &estudiante,
@@ -330,7 +333,7 @@ pub async fn guardar(
         match nombre.as_str() {
             "fecha" => fecha = Some(forms::fecha_hasta(valor, "Fecha", fechas::hoy())?),
             "sector" => sector = Sector::desde(valor),
-            "grado" => grado = grado_desde(Some(valor)),
+            "grado" => grado = Grupo::desde(Some(valor)),
             "token" => token = Some(forms::texto(valor, "Token", 128)?),
             _ => {
                 if let Some(id_producto) = id_tras(nombre, "cantidad_") {
@@ -388,7 +391,7 @@ async fn destino(
     state: &AppState,
     id_estudiante: i64,
     sector: Option<Sector>,
-    grado: Option<i64>,
+    grado: Option<Grupo>,
     fecha: NaiveDate,
 ) -> Result<String, AppError> {
     let sector = match (sector, grado) {
@@ -397,7 +400,7 @@ async fn destino(
                 .db
                 .call(move |c| crate::estudiantes::repository::por_id(c, id_estudiante))
                 .await?;
-            sector_de_vuelta(None, None, estudiante.and_then(|e| e.id_grado))
+            sector_de_vuelta(None, None, estudiante.and_then(|e| e.grupo()))
         }
         _ => sector,
     };
@@ -408,7 +411,7 @@ fn vista_editor(
     estudiante: &Estudiante,
     fecha: NaiveDate,
     sector: Option<Sector>,
-    grado: Option<i64>,
+    grado: Option<Grupo>,
     token: &str,
     Lineas {
         productos,
@@ -567,7 +570,7 @@ fn vista_resumen(sector: Sector, fecha: NaiveDate, lineas: &[LineaResumen]) -> M
                     h1 class="text-2xl leading-tight font-bold tracking-tight text-gray-900 sm:text-3xl lg:text-[34px]" { "Resumen del Día" }
                     p class="mt-1 text-[15px] font-medium text-ios-gray sm:text-[17px]" {
                         @if por_estudiante.is_empty() { "Sin consumos registrados" }
-                        @else { (por_estudiante.len()) " estudiante(s) con consumo · " (fechas::larga(fecha)) }
+                        @else { (por_estudiante.len()) " " (if sector == Sector::Profesores { "profesor(es)" } else { "estudiante(s)" }) " con consumo · " (fechas::larga(fecha)) }
                     }
                 }
                 @if !por_estudiante.is_empty() {

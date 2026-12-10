@@ -6,7 +6,7 @@ use axum::{
 use maud::{Markup, html};
 use serde::Deserialize;
 
-use super::{Estudiante, GRADOS, grado_desde, repository};
+use super::{Estudiante, GRADOS, Grupo, repository};
 use crate::{
     error::AppError,
     forms, rutas,
@@ -42,20 +42,20 @@ pub struct EstadoForm {
 struct DatosEstudiante {
     nombres: String,
     apellidos: String,
-    id_grado: i64,
+    grupo: Grupo,
 }
 
 fn validar(form: &EstudianteForm) -> Result<DatosEstudiante, AppError> {
-    let id_grado = grado_desde(Some(&form.id_grado))
+    let grupo = Grupo::desde(Some(&form.id_grado))
         .ok_or_else(|| AppError::BadRequest("Selecciona un grado válido.".to_owned()))?;
     Ok(DatosEstudiante {
         nombres: forms::texto(&form.nombres, "Nombres", 100)?,
         apellidos: forms::texto(&form.apellidos, "Apellidos", 100)?,
-        id_grado,
+        grupo,
     })
 }
 
-fn url_lista(filtro: Option<i64>, ok: &str) -> String {
+fn url_lista(filtro: Option<Grupo>, ok: &str) -> String {
     rutas::con_grado(format!("/estudiantes?ok={ok}"), filtro)
 }
 
@@ -63,11 +63,11 @@ pub async fn listar(
     State(state): State<AppState>,
     Query(q): Query<ListaQuery>,
 ) -> Result<Markup, AppError> {
-    let filtro = grado_desde(q.grado.as_deref());
+    let filtro = Grupo::desde(q.grado.as_deref());
     let estudiantes = state.db.call(|c| repository::todos(c)).await?;
     let visibles: Vec<&Estudiante> = estudiantes
         .iter()
-        .filter(|e| filtro.is_none() || e.id_grado == filtro)
+        .filter(|e| filtro.is_none_or(|g| g.contiene(e)))
         .collect();
     Ok(vista(
         &visibles,
@@ -77,8 +77,9 @@ pub async fn listar(
     ))
 }
 
-/// Another student (not `id`) with the same names in the same grade,
-/// ignoring case and spacing (decision 2026-11-29).
+/// Another person (not `id`) with the same names in the same grade, or
+/// among the teachers, ignoring case and spacing (decisions 2026-11-29 and
+/// 2026-12-10).
 fn repetido(
     c: &tokio_rusqlite::rusqlite::Connection,
     id: Option<i64>,
@@ -87,14 +88,18 @@ fn repetido(
     let (nombres, apellidos) = (forms::clave(&d.nombres), forms::clave(&d.apellidos));
     Ok(repository::todos(c)?.iter().any(|e| {
         Some(e.id) != id
-            && e.id_grado == Some(d.id_grado)
+            && d.grupo.contiene(e)
             && forms::clave(&e.nombres) == nombres
             && forms::clave(&e.apellidos) == apellidos
     }))
 }
 
-fn estudiante_repetido() -> AppError {
-    AppError::BadRequest("Ya existe un estudiante con ese nombre en ese grado.".to_owned())
+fn repetido_en(grupo: Grupo) -> AppError {
+    let mensaje = match grupo {
+        Grupo::Grado(_) => "Ya existe un estudiante con ese nombre en ese grado.",
+        Grupo::Profesores => "Ya existe un profesor con ese nombre.",
+    };
+    AppError::BadRequest(mensaje.to_owned())
 }
 
 pub async fn crear(
@@ -102,21 +107,22 @@ pub async fn crear(
     Form(form): Form<EstudianteForm>,
 ) -> Result<Redirect, AppError> {
     let datos = validar(&form)?;
+    let grupo = datos.grupo;
     let creado = state
         .db
         .call(move |c| {
             if repetido(c, None, &datos)? {
                 return Ok::<_, tokio_rusqlite::rusqlite::Error>(false);
             }
-            repository::insertar(c, &datos.nombres, &datos.apellidos, datos.id_grado)?;
+            repository::insertar(c, &datos.nombres, &datos.apellidos, datos.grupo)?;
             Ok(true)
         })
         .await?;
     if !creado {
-        return Err(estudiante_repetido());
+        return Err(repetido_en(grupo));
     }
     Ok(Redirect::to(&url_lista(
-        grado_desde(form.filtro.as_deref()),
+        Grupo::desde(form.filtro.as_deref()),
         "estudiante-creado",
     )))
 }
@@ -127,22 +133,22 @@ pub async fn actualizar(
     Form(form): Form<EstudianteForm>,
 ) -> Result<Redirect, AppError> {
     let datos = validar(&form)?;
+    let grupo = datos.grupo;
     let filas = state
         .db
         .call(move |c| {
             if repetido(c, Some(id), &datos)? {
                 return Ok::<_, tokio_rusqlite::rusqlite::Error>(None);
             }
-            repository::actualizar(c, id, &datos.nombres, &datos.apellidos, datos.id_grado)
-                .map(Some)
+            repository::actualizar(c, id, &datos.nombres, &datos.apellidos, datos.grupo).map(Some)
         })
         .await?
-        .ok_or_else(estudiante_repetido)?;
+        .ok_or_else(|| repetido_en(grupo))?;
     if filas == 0 {
         return Err(AppError::NotFound);
     }
     Ok(Redirect::to(&url_lista(
-        grado_desde(form.filtro.as_deref()),
+        Grupo::desde(form.filtro.as_deref()),
         "estudiante-actualizado",
     )))
 }
@@ -161,26 +167,28 @@ pub async fn cambiar_estado(
         return Err(AppError::NotFound);
     }
     Ok(Redirect::to(&url_lista(
-        grado_desde(form.filtro.as_deref()),
+        Grupo::desde(form.filtro.as_deref()),
         "estudiante-estado",
     )))
 }
 
-fn opciones_grado(seleccionado: Option<i64>) -> Markup {
+/// Grades, then «Profesor» (value `profesores`) instead of a grade.
+fn opciones_grado(seleccionado: Option<Grupo>) -> Markup {
     html! {
         @for g in &GRADOS {
-            option value=(g.id) selected[seleccionado == Some(g.id)] { (g.nombre) }
+            option value=(g.id) selected[seleccionado == Some(Grupo::Grado(g.id))] { (g.nombre) }
         }
+        option value=(Grupo::Profesores) selected[seleccionado == Some(Grupo::Profesores)] { "Profesor" }
     }
 }
 
-fn campo_filtro(filtro: Option<i64>) -> Markup {
+fn campo_filtro(filtro: Option<Grupo>) -> Markup {
     html! {
         @if let Some(grado) = filtro { input type="hidden" name="filtro" value=(grado); }
     }
 }
 
-fn fila(e: &Estudiante, filtro: Option<i64>) -> Markup {
+fn fila(e: &Estudiante, filtro: Option<Grupo>) -> Markup {
     let editar = format!(
         "{}#e{}",
         rutas::con_grado(format!("/estudiantes?editar={}", e.id), filtro),
@@ -214,7 +222,7 @@ fn fila(e: &Estudiante, filtro: Option<i64>) -> Markup {
     }
 }
 
-fn fila_edicion(e: &Estudiante, filtro: Option<i64>) -> Markup {
+fn fila_edicion(e: &Estudiante, filtro: Option<Grupo>) -> Markup {
     let cancelar = match filtro {
         Some(g) => format!("/estudiantes?grado={g}"),
         None => "/estudiantes".to_owned(),
@@ -238,7 +246,7 @@ fn fila_edicion(e: &Estudiante, filtro: Option<i64>) -> Markup {
                 label class="block rounded-xl border border-gray-200 bg-white p-3 shadow-sm" {
                     span class="mb-1 block text-[12px] font-bold text-gray-400 uppercase" { "Grado" }
                     select name="id_grado" required class="w-full appearance-none border-none bg-transparent p-0 text-[17px] font-medium text-gray-900" {
-                        (opciones_grado(e.id_grado))
+                        (opciones_grado(e.grupo()))
                     }
                 }
                 div class="flex gap-3" {
@@ -252,7 +260,7 @@ fn fila_edicion(e: &Estudiante, filtro: Option<i64>) -> Markup {
 
 fn vista(
     estudiantes: &[&Estudiante],
-    filtro: Option<i64>,
+    filtro: Option<Grupo>,
     editar: Option<i64>,
     flash: Option<&str>,
 ) -> Markup {
@@ -265,7 +273,7 @@ fn vista(
         html! {
             (ios_nav(("/", "Atrás"), "Configuración", html! {}))
             main class="mx-auto max-w-2xl px-4 pt-8 pb-10 lg:max-w-6xl" {
-                (encabezado("Estudiantes", "Gestión de alumnos por grado"))
+                (encabezado("Estudiantes", "Gestión de alumnos por grado y profesores"))
                 div class="items-start lg:grid lg:grid-cols-12 lg:gap-10" {
                     aside class="mb-10 lg:sticky lg:top-24 lg:col-span-5" {
                         h3 class="section-title" { "Nuevo registro" }
@@ -283,11 +291,11 @@ fn vista(
                                 div class="ios-row" {
                                     label for="new-grade" class="ios-label w-20" { "Grado" }
                                     select id="new-grade" name="id_grado" required class="ios-input appearance-none font-bold text-ios-blue" {
-                                        (opciones_grado(filtro.or(Some(GRADOS[0].id))))
+                                        (opciones_grado(filtro.or(Some(Grupo::Grado(GRADOS[0].id)))))
                                     }
                                 }
                                 div class="bg-gray-50/50 p-4" {
-                                    button type="submit" class="btn-ios" { "Registrar Estudiante" }
+                                    button type="submit" class="btn-ios" { "Registrar" }
                                 }
                             }
                         }
@@ -299,8 +307,8 @@ fn vista(
                         }
                         nav class="no-scrollbar mb-6 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Filtrar por grado" {
                             (pill("/estudiantes".to_owned(), "Todos", filtro.is_none()))
-                            @for g in &GRADOS {
-                                (pill(format!("/estudiantes?grado={}", g.id), g.nombre, filtro == Some(g.id)))
+                            @for g in Grupo::todos() {
+                                (pill(format!("/estudiantes?grado={g}"), g.nombre(), filtro == Some(g)))
                             }
                         }
                         div class="ios-card rounded-[32px]" {

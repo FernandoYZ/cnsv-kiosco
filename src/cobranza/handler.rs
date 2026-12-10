@@ -5,7 +5,7 @@ use serde::Deserialize;
 use super::repository::{self, Saldo};
 use crate::{
     error::AppError,
-    estudiantes::{GRADOS, grado_desde},
+    estudiantes::Grupo,
     fechas, rutas,
     state::AppState,
     templates::{
@@ -19,8 +19,17 @@ pub struct Filtro {
     grado: Option<String>,
 }
 
-/// Message shared with a family (WhatsApp, SMS…) from the collections list.
+/// Message shared with a family (WhatsApp, SMS…) from the collections list;
+/// a teacher gets it directly.
 fn mensaje(s: &Saldo) -> String {
+    if s.estudiante.es_profesor {
+        return format!(
+            "Hola, {} {}, le saludamos del Kiosco del Valle. Tiene un saldo pendiente de S/ {}. ¡Gracias por su preferencia!",
+            s.estudiante.nombres,
+            s.estudiante.apellidos,
+            monto(s.saldo)
+        );
+    }
     format!(
         "Hola, le saludamos del Kiosco del Valle. {} {} ({}) tiene un saldo pendiente de S/ {}. ¡Gracias por su preferencia!",
         s.estudiante.nombres,
@@ -35,21 +44,18 @@ pub async fn index(
     State(state): State<AppState>,
     Query(filtro): Query<Filtro>,
 ) -> Result<Markup, AppError> {
-    let id_grado = grado_desde(filtro.grado.as_deref());
-    let saldos = state
-        .db
-        .call(move |c| repository::saldos(c, id_grado.unwrap_or(0)))
-        .await?;
+    let grupo = Grupo::desde(filtro.grado.as_deref());
+    let saldos = state.db.call(move |c| repository::saldos(c, grupo)).await?;
     let deudores: Vec<&Saldo> = saldos.iter().filter(|s| s.saldo > 0.005).collect();
     // Deactivated students only matter while they owe.
     let al_dia = saldos
         .iter()
         .filter(|s| s.estudiante.esta_activo && s.saldo <= 0.005)
         .count();
-    Ok(vista(&deudores, al_dia, id_grado))
+    Ok(vista(&deudores, al_dia, grupo))
 }
 
-fn vista(deudores: &[&Saldo], al_dia: usize, id_grado: Option<i64>) -> Markup {
+fn vista(deudores: &[&Saldo], al_dia: usize, grupo: Option<Grupo>) -> Markup {
     let total: f64 = deudores.iter().map(|s| s.saldo).sum();
     let hoy = fechas::hoy();
     let pill = |href: String, etiqueta: &str, activo: bool| {
@@ -74,9 +80,9 @@ fn vista(deudores: &[&Saldo], al_dia: usize, id_grado: Option<i64>) -> Markup {
                     }
                 }
                 nav class="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mb-6 sm:px-1" aria-label="Filtrar por grado" {
-                    (pill("/cobranza".to_owned(), "Todos", id_grado.is_none()))
-                    @for g in &GRADOS {
-                        (pill(format!("/cobranza?grado={}", g.id), g.nombre, id_grado == Some(g.id)))
+                    (pill("/cobranza".to_owned(), "Todos", grupo.is_none()))
+                    @for g in Grupo::todos() {
+                        (pill(format!("/cobranza?grado={g}"), g.nombre(), grupo == Some(g)))
                     }
                 }
                 div class="ios-card" {
@@ -105,7 +111,7 @@ fn vista(deudores: &[&Saldo], al_dia: usize, id_grado: Option<i64>) -> Markup {
                                         span class="shrink-0 self-start text-[17px] font-bold text-gray-900 tabular-nums lg:self-center" { (soles(s.saldo)) }
                                     }
                                     div class="grid grid-cols-2 gap-2 lg:flex lg:shrink-0" {
-                                        a href=(format!("{}&desde=cobranza", rutas::comprobante(s.estudiante.id, fechas::lunes_de(hoy), s.estudiante.id_grado)))
+                                        a href=(format!("{}&desde=cobranza", rutas::comprobante(s.estudiante.id, fechas::lunes_de(hoy), s.estudiante.grupo())))
                                             class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-[14px] font-medium text-gray-700 transition-colors hover:bg-gray-50 active:scale-95 lg:min-h-9"
                                             title="Ver comprobante" {
                                             (icono(Icono::Recibo, "h-4 w-4 text-gray-400")) "Comprobante"

@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use tokio_rusqlite::rusqlite::{self, Connection, params};
 
+use crate::estudiantes::{Grupo, repository::condicion_grupo};
+
 pub struct LineaSemana {
     pub id_estudiante: i64,
     pub fecha: NaiveDate,
@@ -17,10 +19,10 @@ pub struct LineaSemana {
 /// ObtenerDeudasAnterioresBatch: consumption minus payments before `fecha`.
 pub fn deudas_anteriores(
     c: &Connection,
-    id_grado: i64,
+    grupo: Grupo,
     fecha: NaiveDate,
 ) -> rusqlite::Result<HashMap<i64, f64>> {
-    let mut stmt = c.prepare_cached(
+    let mut stmt = c.prepare_cached(&format!(
         "SELECT
            e.id_estudiante,
            COALESCE(SUM(c.total_linea), 0) - COALESCE((
@@ -29,53 +31,54 @@ pub fn deudas_anteriores(
            ), 0) AS deuda_anterior
          FROM estudiantes e
          LEFT JOIN consumos c ON e.id_estudiante = c.id_estudiante AND c.fecha_consumo < ?1
-         WHERE e.esta_activo = 1 AND e.id_grado = ?2
+         WHERE e.esta_activo = 1 AND {}
          GROUP BY e.id_estudiante",
-    )?;
-    stmt.query_map(params![fecha, id_grado], |r| Ok((r.get(0)?, r.get(1)?)))?
+        condicion_grupo(grupo)
+    ))?;
+    stmt.query_map(params![fecha], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect()
 }
 
 /// ObtenerPagosSemanaBatch: payments between two dates (inclusive) per student.
 pub fn pagos_entre(
     c: &Connection,
-    id_grado: i64,
+    grupo: Grupo,
     inicio: NaiveDate,
     fin: NaiveDate,
 ) -> rusqlite::Result<HashMap<i64, f64>> {
-    let mut stmt = c.prepare_cached(
+    let mut stmt = c.prepare_cached(&format!(
         "SELECT e.id_estudiante,
                 COALESCE(SUM(p.monto), 0) AS total_pagos
          FROM estudiantes e
          LEFT JOIN pagos p ON e.id_estudiante = p.id_estudiante
                           AND p.fecha_pago BETWEEN ?1 AND ?2
-         WHERE e.esta_activo = 1 AND e.id_grado = ?3
+         WHERE e.esta_activo = 1 AND {}
          GROUP BY e.id_estudiante",
-    )?;
-    stmt.query_map(params![inicio, fin, id_grado], |r| {
-        Ok((r.get(0)?, r.get(1)?))
-    })?
-    .collect()
+        condicion_grupo(grupo)
+    ))?;
+    stmt.query_map(params![inicio, fin], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
 }
 
-/// ObtenerConsumosSemana restricted to one grade, with product names, so the
+/// ObtenerConsumosSemana restricted to one grade (or the teachers), with product names, so the
 /// table can show what each student took every day.
 pub fn lineas_semana(
     c: &Connection,
-    id_grado: i64,
+    grupo: Grupo,
     inicio: NaiveDate,
     fin: NaiveDate,
 ) -> rusqlite::Result<Vec<LineaSemana>> {
-    let mut stmt = c.prepare_cached(
+    let mut stmt = c.prepare_cached(&format!(
         "SELECT c.id_estudiante, c.fecha_consumo, p.nombre, c.cantidad, c.total_linea
          FROM consumos c
          JOIN estudiantes e ON e.id_estudiante = c.id_estudiante
          JOIN productos p   ON p.id_producto = c.id_producto
          WHERE c.fecha_consumo BETWEEN ?1 AND ?2
-           AND e.esta_activo = 1 AND e.id_grado = ?3
+           AND e.esta_activo = 1 AND {}
          ORDER BY c.id_estudiante, c.fecha_consumo, p.nombre",
-    )?;
-    stmt.query_map(params![inicio, fin, id_grado], |r| {
+        condicion_grupo(grupo)
+    ))?;
+    stmt.query_map(params![inicio, fin], |r| {
         Ok(LineaSemana {
             id_estudiante: r.get(0)?,
             fecha: r.get(1)?,
@@ -92,6 +95,7 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::{deudas_anteriores, pagos_entre};
+    use crate::estudiantes::Grupo;
     use crate::test_support::conexion;
 
     fn fecha(texto: &str) -> NaiveDate {
@@ -113,15 +117,21 @@ mod tests {
         .unwrap();
 
         // Ana: 3.00 consumed and 1.00 paid before the week; the rest is this week.
-        let grado3 = deudas_anteriores(&c, 3, fecha("2026-10-26")).unwrap();
+        let grado3 = deudas_anteriores(&c, Grupo::Grado(3), fecha("2026-10-26")).unwrap();
         assert_eq!(grado3.get(&1), Some(&2.0));
         assert!(!grado3.contains_key(&3), "inactive students are excluded");
 
         // Luis paid without consuming: negative debt (credit).
-        let grado7 = deudas_anteriores(&c, 7, fecha("2026-10-26")).unwrap();
+        let grado7 = deudas_anteriores(&c, Grupo::Grado(7), fecha("2026-10-26")).unwrap();
         assert_eq!(grado7.get(&2), Some(&-4.0));
 
-        let pagos = pagos_entre(&c, 3, fecha("2026-10-26"), fecha("2026-11-01")).unwrap();
+        let pagos = pagos_entre(
+            &c,
+            Grupo::Grado(3),
+            fecha("2026-10-26"),
+            fecha("2026-11-01"),
+        )
+        .unwrap();
         assert_eq!(pagos.get(&1), Some(&2.0));
     }
 }

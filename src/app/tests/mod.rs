@@ -11,6 +11,7 @@ mod logout;
 mod pagos;
 mod permisos;
 mod productos;
+mod profesores;
 mod proteccion_csrf;
 mod reportes;
 

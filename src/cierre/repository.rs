@@ -10,6 +10,7 @@ pub struct Totales {
     pub atendidos: i64,
     pub sector_menor: f64,
     pub sector_mayor: f64,
+    pub profesores: f64,
 }
 
 pub struct VentaProducto {
@@ -31,12 +32,14 @@ pub fn totales(c: &Connection, fecha: NaiveDate) -> rusqlite::Result<Totales> {
                 COALESCE(SUM(c.cantidad), 0),
                 COUNT(DISTINCT c.id_estudiante),
                 COALESCE(SUM(CASE WHEN {} THEN c.total_linea END), 0),
+                COALESCE(SUM(CASE WHEN {} THEN c.total_linea END), 0),
                 COALESCE(SUM(CASE WHEN {} THEN c.total_linea END), 0)
          FROM consumos c
          LEFT JOIN estudiantes e ON e.id_estudiante = c.id_estudiante
          WHERE c.fecha_consumo = ?1",
         Sector::Menor.condicion_sql(),
-        Sector::Mayor.condicion_sql()
+        Sector::Mayor.condicion_sql(),
+        Sector::Profesores.condicion_sql()
     );
     c.query_row(&sql, [fecha], |r| {
         Ok(Totales {
@@ -45,6 +48,7 @@ pub fn totales(c: &Connection, fecha: NaiveDate) -> rusqlite::Result<Totales> {
             atendidos: r.get(2)?,
             sector_menor: r.get(3)?,
             sector_mayor: r.get(4)?,
+            profesores: r.get(5)?,
         })
     })
 }
@@ -119,6 +123,7 @@ mod tests {
                 atendidos: 2,
                 sector_menor: 3.0,
                 sector_mayor: 6.5,
+                profesores: 0.0,
             }
         );
         let productos: Vec<(String, i64, f64)> = por_producto(&c, dia)
