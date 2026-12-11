@@ -4,7 +4,7 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
-## [Sin publicar]
+## [1.0.11] - 2026-12-11
 
 ### Corregido
 
@@ -117,6 +117,7 @@ Primera versión en Rust: reemplaza a la aplicación en Go sobre la misma base d
 - Inicio de sesión con dos niveles de permiso y límite de intentos.
 - Aplicación instalable en Android (PWA) y copia diaria automática de la base de datos.
 
+[1.0.11]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.10...v1.0.11
 [1.0.10]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.9...v1.0.10
 [1.0.9]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/FernandoYZ/cnsv-kiosco/compare/v1.0.7...v1.0.8
