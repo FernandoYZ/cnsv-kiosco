@@ -4,6 +4,12 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Corregido
+
+- **Límite de intentos de inicio de sesión.** Al entrar correctamente solo se olvidan los intentos fallidos de ese usuario. Antes se borraban todos los de la red del colegio, así que alguien podía seguir probando claves de otra cuenta con solo entrar con la suya.
+
 ## [1.0.10] - 2026-12-10
 
 ### Agregado

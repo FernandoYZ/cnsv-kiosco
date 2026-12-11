@@ -1,4 +1,8 @@
 //! Failed-login limit per client IP: 5 failures in 15 minutes (as in Go).
+//!
+//! A successful login only forgets the failures for that user name: in a
+//! school every device shares one IP, and one person logging in must not
+//! wipe the failures someone else piled up against another account.
 
 use std::{
     collections::HashMap,
@@ -13,7 +17,10 @@ const MAXIMO: usize = 5;
 const VENTANA: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Default)]
-pub struct LimiteIntentos(Arc<Mutex<HashMap<String, Vec<Instant>>>>, Turnos);
+pub struct LimiteIntentos(Arc<Mutex<HashMap<String, Vec<Fallo>>>>, Turnos);
+
+/// When a failure happened and which user name (lowercased) it was for.
+type Fallo = (Instant, String);
 
 /// One lock per client IP, so that IP's attempts are handled one at a time.
 type Turnos = Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>;
@@ -41,32 +48,40 @@ impl LimiteIntentos {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         fallos.get_mut(ip).is_some_and(|lista| {
-            lista.retain(|t| t.elapsed() < VENTANA);
+            lista.retain(|(t, _)| t.elapsed() < VENTANA);
             lista.len() >= MAXIMO
         })
     }
 
-    pub fn fallo(&self, ip: &str) {
+    pub fn fallo(&self, ip: &str, usuario: &str) {
         let mut fallos = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // Forget old entries so the map only holds IPs seen in the last window.
         fallos.retain(|_, lista| {
-            lista.retain(|t| t.elapsed() < VENTANA);
+            lista.retain(|(t, _)| t.elapsed() < VENTANA);
             !lista.is_empty()
         });
         fallos
             .entry(ip.to_owned())
             .or_default()
-            .push(Instant::now());
+            .push((Instant::now(), usuario.to_lowercase()));
     }
 
-    pub fn exito(&self, ip: &str) {
-        self.0
+    /// Forgets this IP's failures for `usuario`; the others keep counting.
+    pub fn exito(&self, ip: &str, usuario: &str) {
+        let usuario = usuario.to_lowercase();
+        let mut fallos = self
+            .0
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(ip);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(lista) = fallos.get_mut(ip) {
+            lista.retain(|(_, nombre)| *nombre != usuario);
+            if lista.is_empty() {
+                fallos.remove(ip);
+            }
+        }
     }
 }
 
@@ -100,14 +115,14 @@ mod tests {
     fn bloquea_tras_cinco_fallos_y_un_acierto_reinicia() {
         let limite = LimiteIntentos::default();
         for _ in 0..MAXIMO - 1 {
-            limite.fallo("1.1.1.1");
+            limite.fallo("1.1.1.1", "jenny");
         }
         assert!(!limite.bloqueado("1.1.1.1"));
-        limite.fallo("1.1.1.1");
+        limite.fallo("1.1.1.1", "jenny");
         assert!(limite.bloqueado("1.1.1.1"));
         assert!(!limite.bloqueado("2.2.2.2"), "per IP");
 
-        limite.exito("1.1.1.1");
+        limite.exito("1.1.1.1", "Jenny");
         assert!(!limite.bloqueado("1.1.1.1"));
     }
 

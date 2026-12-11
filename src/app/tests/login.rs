@@ -99,6 +99,41 @@ async fn cinco_fallos_bloquean_el_login_aunque_la_clave_sea_correcta() {
 }
 
 #[tokio::test]
+async fn un_login_correcto_solo_borra_los_fallos_de_ese_usuario() {
+    let app = router(estado().await);
+    for _ in 0..4 {
+        let fallo = enviar(&app, login("jenny", "mal")).await;
+        assert_eq!(fallo.status(), StatusCode::UNAUTHORIZED);
+    }
+    // Another user of the same IP logs in: jenny's failures still count.
+    let otro = enviar(&app, login("kiosco", CLAVE)).await;
+    assert_eq!(otro.status(), StatusCode::SEE_OTHER);
+    let quinto = enviar(&app, login("jenny", "mal")).await;
+    assert_eq!(quinto.status(), StatusCode::UNAUTHORIZED);
+    let bloqueado = enviar(&app, login("kiosco", CLAVE)).await;
+    assert_eq!(bloqueado.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn un_login_correcto_borra_los_fallos_propios_aunque_cambie_mayusculas() {
+    let app = router(estado().await);
+    for _ in 0..4 {
+        let fallo = enviar(&app, login("Jenny", "mal")).await;
+        assert_eq!(fallo.status(), StatusCode::UNAUTHORIZED);
+    }
+    let entra = enviar(&app, login("jenny", CLAVE)).await;
+    assert_eq!(entra.status(), StatusCode::SEE_OTHER);
+    for _ in 0..4 {
+        let fallo = enviar(&app, login("jenny", "mal")).await;
+        assert_eq!(
+            fallo.status(),
+            StatusCode::UNAUTHORIZED,
+            "own failures were cleared"
+        );
+    }
+}
+
+#[tokio::test]
 async fn un_login_sin_token_csrf_se_rechaza_con_el_mensaje_de_go() {
     let app = router(estado().await);
     let sin_token = Request::post("/login")

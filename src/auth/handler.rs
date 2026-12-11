@@ -119,13 +119,13 @@ pub async fn ingresar(
         .await?;
 
     let Some(sesion) = sesion else {
-        state.auth.intentos.fallo(&ip);
+        state.auth.intentos.fallo(&ip, &usuario);
         tracing::warn!(%ip, "failed login");
         let pagina = vista(&token.0, aviso("credenciales"), &usuario);
         return Ok((StatusCode::UNAUTHORIZED, pagina).into_response());
     };
 
-    state.auth.intentos.exito(&ip);
+    state.auth.intentos.exito(&ip, &usuario);
     let valor = state
         .auth
         .llave
