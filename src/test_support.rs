@@ -122,6 +122,11 @@ pub async fn estado() -> AppState {
     })
     .await
     .expect("prepare");
+    estado_con(db)
+}
+
+/// App state over an already prepared connection (for example a read-only file).
+pub fn estado_con(db: tokio_rusqlite::Connection) -> AppState {
     AppState {
         db,
         envios_pago: EnviosRecientes::default(),

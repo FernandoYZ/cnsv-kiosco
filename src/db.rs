@@ -43,9 +43,25 @@ fn configure(conn: &mut rusqlite::Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Cheap round trip used by the health check.
-pub async fn ping(conn: &Connection) -> Result<(), tokio_rusqlite::Error> {
-    conn.call(|c| c.query_row("SELECT 1", [], |_| Ok(()))).await
+/// Health check: the app can read its schema and take the write lock.
+///
+/// The deploy script rolls back a new binary whose `/health` fails, so this
+/// must fail whenever real requests would: a missing table, a connection that
+/// rejects writes, or a database file that SQLite could only open read-only
+/// (it silently falls back when the file is not writable).
+pub async fn salud(conn: &Connection) -> Result<(), tokio_rusqlite::Error> {
+    conn.call(|c| {
+        if c.is_readonly(rusqlite::MAIN_DB)? {
+            return Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY),
+                Some("the database file is read-only".to_owned()),
+            ));
+        }
+        c.query_row("SELECT COUNT(*) FROM usuarios", [], |_| Ok(()))?;
+        // Takes and releases the write lock without changing anything.
+        c.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
+    })
+    .await
 }
 
 #[cfg(test)]

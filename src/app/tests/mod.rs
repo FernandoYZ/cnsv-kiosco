@@ -14,6 +14,7 @@ mod productos;
 mod profesores;
 mod proteccion_csrf;
 mod reportes;
+mod salud;
 
 use axum::{
     Router,

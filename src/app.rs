@@ -109,7 +109,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 async fn health(State(state): State<AppState>) -> Result<&'static str, AppError> {
-    db::ping(&state.db).await?;
+    db::salud(&state.db).await?;
     Ok("ok")
 }
 
