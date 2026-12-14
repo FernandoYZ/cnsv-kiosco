@@ -4,6 +4,18 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Agregado
+
+- **Solo activos en Cobranza.** Un interruptor muestra únicamente a los estudiantes habilitados: la lista, el «Total por cobrar» y el conteo de «con deuda» dejan fuera a los dados de baja. Se combina con el filtro de grado.
+- **Registrar pago desde el comprobante.** El botón lleva a los pagos de esa misma semana y estudiante.
+
+### Cambiado
+
+- **Comprobante con botones estilo iOS.** «Atrás», «Compartir» y «Copiar» usan íconos en lugar de emojis.
+- **Transiciones suaves entre pantallas.** Al navegar, la página cambia con un fundido corto y la barra superior queda fija. Los navegadores sin soporte cargan la página como antes, y se desactiva si el dispositivo pide reducir el movimiento.
+
 ## [1.0.11] - 2026-12-11
 
 ### Corregido

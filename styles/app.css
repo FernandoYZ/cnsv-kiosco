@@ -73,6 +73,8 @@
   /* Sticky translucent top bar. */
   .ios-nav {
     @apply sticky top-0 z-30 border-b border-gray-200/70 bg-white/70 px-4 py-3 backdrop-blur-xl print:hidden;
+    /* Stays in place while the page below cross-fades. */
+    view-transition-name: ios-nav;
   }
 
   .ios-link {
@@ -170,5 +172,20 @@
 
   .no-scrollbar::-webkit-scrollbar {
     display: none;
+  }
+}
+
+/* Cross-fade between server-rendered pages (browsers without support just load the page). */
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition-group(root) {
+  animation-duration: 180ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
   }
 }

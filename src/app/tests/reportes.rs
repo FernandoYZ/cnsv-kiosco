@@ -64,3 +64,48 @@ async fn un_estudiante_dado_de_baja_sin_deuda_no_aparece_en_cobranza_ni_cuenta_a
         "only Ana and Luis (active) are up to date"
     );
 }
+
+async fn con_deuda_de_una_baja() -> AppState {
+    let estado = estado().await;
+    valor::<i64>(
+        &estado,
+        "INSERT INTO consumos (id_estudiante, id_producto, cantidad, precio_unitario_venta, fecha_consumo) VALUES (3, 2, 1, 5.0, '2026-10-20'), (1, 1, 2, 1.5, '2026-10-20') RETURNING 1",
+    )
+    .await;
+    estado
+}
+
+#[tokio::test]
+async fn solo_activos_oculta_a_los_dados_de_baja_y_no_los_suma_al_total() {
+    let estado = con_deuda_de_una_baja().await;
+    let s = editor(&estado);
+    let html = texto(enviar(&router(estado), get(&s, "/cobranza?activos=1")).await).await;
+    assert!(!html.contains("Baja, Rosa"));
+    assert!(!html.contains("Dado de baja"));
+    assert!(html.contains("S/ 3.00"), "total only counts active debtors");
+    assert!(!html.contains("8.00"));
+    assert!(html.contains("1 con deuda"));
+}
+
+#[tokio::test]
+async fn solo_activos_combina_con_el_grado_en_los_enlaces() {
+    let estado = con_deuda_de_una_baja().await;
+    let s = editor(&estado);
+    let app = router(estado);
+    let activo = texto(enviar(&app, get(&s, "/cobranza?activos=1&grado=3")).await).await;
+    assert!(
+        activo.contains(r#"href="/cobranza?grado=3&amp;activos=1""#),
+        "pill keeps activos"
+    );
+    assert!(
+        activo.contains(r#"href="/cobranza?grado=3""#),
+        "switch keeps grado and turns itself off"
+    );
+    assert!(activo.contains(r#"aria-checked="true""#));
+    let inactivo = texto(enviar(&app, get(&s, "/cobranza?grado=3")).await).await;
+    assert!(inactivo.contains(r#"role="switch""#) && inactivo.contains(r#"aria-checked="false""#));
+    assert!(
+        inactivo.contains(r#"href="/cobranza?grado=3&amp;activos=1""#),
+        "switch keeps grado and turns itself on"
+    );
+}

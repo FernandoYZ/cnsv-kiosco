@@ -281,7 +281,7 @@
           if (error.name === 'AbortError') return; // user closed the share sheet
           console.error(error);
           label.textContent = '✗ Reintenta';
-          setTimeout(() => { label.textContent = '📤 Compartir'; }, 2000);
+          setTimeout(() => { label.textContent = 'Compartir'; }, 2000);
         }
       });
     }
@@ -313,7 +313,7 @@
         console.error(error);
         setState('✗ Error', true);
       }
-      setTimeout(() => setState('📋 Copiar', false), 2000);
+      setTimeout(() => setState('Copiar', false), 2000);
     });
   }
 

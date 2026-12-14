@@ -17,6 +17,8 @@ use crate::{
 #[derive(Deserialize)]
 pub struct Filtro {
     grado: Option<String>,
+    /// `1` hides deactivated students from the list and the totals.
+    activos: Option<String>,
 }
 
 /// Message shared with a family (WhatsApp, SMS…) from the collections list;
@@ -46,20 +48,37 @@ pub async fn index(
 ) -> Result<Markup, AppError> {
     let grupo = Grupo::desde(filtro.grado.as_deref());
     let saldos = state.db.call(move |c| repository::saldos(c, grupo)).await?;
-    let deudores: Vec<&Saldo> = saldos.iter().filter(|s| s.saldo > 0.005).collect();
+    let solo_activos = filtro.activos.as_deref() == Some("1");
+    let deudores: Vec<&Saldo> = saldos
+        .iter()
+        .filter(|s| s.saldo > 0.005 && (!solo_activos || s.estudiante.esta_activo))
+        .collect();
     // Deactivated students only matter while they owe.
     let al_dia = saldos
         .iter()
         .filter(|s| s.estudiante.esta_activo && s.saldo <= 0.005)
         .count();
-    Ok(vista(&deudores, al_dia, grupo))
+    Ok(vista(&deudores, al_dia, grupo, solo_activos))
 }
 
-fn vista(deudores: &[&Saldo], al_dia: usize, grupo: Option<Grupo>) -> Markup {
+fn vista(deudores: &[&Saldo], al_dia: usize, grupo: Option<Grupo>, solo_activos: bool) -> Markup {
     let total: f64 = deudores.iter().map(|s| s.saldo).sum();
     let hoy = fechas::hoy();
     let pill = |href: String, etiqueta: &str, activo: bool| {
         html! { a href=(href) data-replace class=(if activo { "pill pill-active" } else { "pill" }) { (etiqueta) } }
+    };
+
+    // Filters live in the URL: each link keeps the other one.
+    let ruta = |grado: Option<Grupo>, activos: bool| {
+        let base = match grado {
+            Some(g) => format!("/cobranza?grado={g}"),
+            None => "/cobranza".to_owned(),
+        };
+        match (activos, grado) {
+            (false, _) => base,
+            (true, Some(_)) => format!("{base}&activos=1"),
+            (true, None) => format!("{base}?activos=1"),
+        }
     };
 
     layout::page(
@@ -80,9 +99,17 @@ fn vista(deudores: &[&Saldo], al_dia: usize, grupo: Option<Grupo>) -> Markup {
                     }
                 }
                 nav class="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mb-6 sm:px-1" aria-label="Filtrar por grado" {
-                    (pill("/cobranza".to_owned(), "Todos", grupo.is_none()))
+                    (pill(ruta(None, solo_activos), "Todos", grupo.is_none()))
                     @for g in Grupo::todos() {
-                        (pill(format!("/cobranza?grado={g}"), g.nombre(), grupo == Some(g)))
+                        (pill(ruta(Some(g), solo_activos), g.nombre(), grupo == Some(g)))
+                    }
+                }
+                a href=(ruta(grupo, !solo_activos)) data-replace role="switch"
+                    aria-checked=(solo_activos) aria-label="Solo activos"
+                    class="ios-card mb-4 flex min-h-11 items-center justify-between gap-3 px-4 py-2.5 sm:mb-6" {
+                    span class="text-[15px] font-medium text-gray-900" { "Solo activos" }
+                    span class=(format!("relative inline-flex h-[31px] w-[51px] shrink-0 rounded-full transition-colors duration-200 {}", if solo_activos { "bg-ios-green" } else { "bg-gray-300" })) {
+                        span class=(format!("absolute top-[2px] left-[2px] h-[27px] w-[27px] rounded-full bg-white shadow-md transition-transform duration-200 {}", if solo_activos { "translate-x-5" } else { "translate-x-0" })) {}
                     }
                 }
                 div class="ios-card" {

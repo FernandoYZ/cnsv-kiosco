@@ -242,3 +242,30 @@ async fn las_flechas_quedan_fuera_de_la_imagen_del_comprobante() {
     let imagen = html.find(r#"id="comprobante""#).unwrap();
     assert!(html.find(r#"aria-label="Semana anterior""#).unwrap() < imagen);
 }
+
+#[tokio::test]
+async fn el_comprobante_enlaza_a_registrar_el_pago_de_esa_semana() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    let html = texto(
+        enviar(
+            &router(estado),
+            get(&s, "/comprobante/1?fecha=2026-10-26&grado=3"),
+        )
+        .await,
+    )
+    .await;
+    assert!(html.contains(r#"href="/pagos/1?fecha=2026-10-26&amp;grado=3""#));
+    assert!(html.contains("Registrar pago"));
+}
+
+#[tokio::test]
+async fn el_comprobante_no_usa_emojis_en_los_botones() {
+    let estado = estado().await;
+    let s = editor(&estado);
+    let html =
+        texto(enviar(&router(estado), get(&s, "/comprobante/1?fecha=2026-10-26")).await).await;
+    for emoji in ["📤", "📋", "←"] {
+        assert!(!html.contains(emoji), "{emoji} must be an icon");
+    }
+}

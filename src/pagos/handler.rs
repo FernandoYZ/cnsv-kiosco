@@ -362,9 +362,11 @@ pub async fn comprobante(
     let anterior = otra_semana(-7);
     // Never past the current week: there is nothing to charge there yet.
     let siguiente = (semana.lunes < fechas::lunes_de(fechas::hoy())).then(|| otra_semana(7));
+    let registrar_pago = rutas::pagos(semana.estudiante.id, semana.lunes, grado);
     Ok(vista_comprobante(
         &semana,
         &volver,
+        &registrar_pago,
         &anterior,
         siguiente.as_deref(),
     ))
@@ -373,6 +375,7 @@ pub async fn comprobante(
 fn vista_comprobante(
     semana: &Semana,
     volver: &str,
+    registrar_pago: &str,
     anterior: &str,
     siguiente: Option<&str>,
 ) -> Markup {
@@ -392,7 +395,10 @@ fn vista_comprobante(
             script src=(assets::url("js/vendor/html-to-image.min.js")) defer {}
             main class="mx-auto max-w-2xl p-2 sm:p-4" {
                 div class="mb-4 flex items-center justify-between gap-3" {
-                    a href=(volver) class="rounded-lg border border-gray-200/50 bg-white/70 px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm backdrop-blur-md transition-all duration-150 hover:bg-white/90 active:scale-95" { "← Volver" }
+                    a href=(volver) class="ios-link" {
+                        (icono(Icono::ChevronIzquierda, "-ml-2 h-6 w-6"))
+                        span class="text-[17px] font-medium" { "Atrás" }
+                    }
                     div class="flex gap-2" {
                         // Shares the receipt image (WhatsApp, etc.) where the browser supports it.
                         button type="button" data-share-receipt hidden
@@ -402,14 +408,22 @@ fn vista_comprobante(
                             } else {
                                 format!("Nota de venta semanal de {} – Kiosco del Valle. Total a pagar: {}", semana.estudiante.nombres, soles(semana.total()))
                             })
-                            class="flex items-center gap-2 rounded-lg border border-green-700/20 bg-gradient-to-b from-green-500 to-green-600 px-4 py-2.5 text-sm font-medium text-white shadow-md transition-all duration-150 active:scale-95 disabled:opacity-60" {
-                            span { "📤 Compartir" }
+                            class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-[14px] font-semibold text-ios-blue transition-colors hover:bg-blue-50 active:scale-95 disabled:opacity-60" {
+                            (icono(Icono::Compartir, "h-4 w-4"))
+                            span { "Compartir" }
                         }
                         button type="button" data-copy-receipt data-file-name=(format!("nota-venta-{nombre}.png"))
-                            class="flex items-center gap-2 rounded-lg border border-blue-700/20 bg-gradient-to-b from-blue-500 to-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-md transition-all duration-150 hover:from-blue-600 hover:to-blue-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60" {
-                            span { "📋 Copiar" }
+                            class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-[14px] font-semibold text-ios-blue transition-colors hover:bg-blue-50 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60" {
+                            (icono(Icono::Copiar, "h-4 w-4"))
+                            span { "Copiar" }
                         }
                     }
+                }
+                // Outside #comprobante so it never appears in the shared image.
+                a href=(registrar_pago)
+                    class="mb-3 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-ios-blue px-4 text-[15px] font-semibold text-white transition-colors active:scale-95" {
+                    (icono(Icono::Dinero, "h-5 w-5"))
+                    "Registrar pago"
                 }
                 // Outside #comprobante so the arrows never show in the shared image.
                 div class="mb-3 flex items-center justify-between gap-2" {
