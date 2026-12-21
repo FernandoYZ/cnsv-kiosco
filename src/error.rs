@@ -26,6 +26,8 @@ pub enum StartupError {
     },
     #[error("invalid value for {name}: {value}")]
     InvalidEnv { name: &'static str, value: String },
+    #[error("push notifications: {0}")]
+    Push(#[from] crate::push::PushError),
     #[error("database file not found: {} (it is never created automatically)", .0.display())]
     DatabaseMissing(PathBuf),
     #[error("cannot open database: {0}")]

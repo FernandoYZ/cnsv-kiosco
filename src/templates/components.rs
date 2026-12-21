@@ -26,6 +26,7 @@ pub enum Icono {
     Copiar,
     Salir,
     Calculadora,
+    Campana,
 }
 
 fn trazos(icono: Icono) -> &'static str {
@@ -77,6 +78,9 @@ fn trazos(icono: Icono) -> &'static str {
         }
         Icono::Salir => {
             r#"<path d="M12.75 2C12.75 1.58579 12.4142 1.25 12 1.25C11.5858 1.25 11.25 1.58579 11.25 2V6C11.25 6.41421 11.5858 6.75 12 6.75C12.4142 6.75 12.75 6.41421 12.75 6V2Z" fill="currentColor"/><path d="M8.7919 4.39692C9.17345 4.23571 9.35208 3.79571 9.19087 3.41416C9.02966 3.0326 8.58966 2.85398 8.2081 3.01519C4.70832 4.49386 2.25 7.95905 2.25 12.0001C2.25 17.3849 6.61522 21.7501 12 21.7501C17.3848 21.7501 21.75 17.3849 21.75 12.0001C21.75 7.95905 19.2917 4.49386 15.7919 3.01519C15.4103 2.85398 14.9703 3.0326 14.8091 3.41416C14.6479 3.79571 14.8265 4.23571 15.2081 4.39692C18.1722 5.64927 20.25 8.58293 20.25 12.0001C20.25 16.5565 16.5563 20.2501 12 20.2501C7.44365 20.2501 3.75 16.5565 3.75 12.0001C3.75 8.58293 5.82779 5.64927 8.7919 4.39692Z" fill="currentColor"/>"#
+        }
+        Icono::Campana => {
+            r#"<path fill="currentColor" d="M18.75 9.71v.7c0 .85.24 1.67.7 2.37l1.12 1.75c1.03 1.6.24 3.77-1.55 4.28a25.5 25.5 0 0 1-14.04 0c-1.79-.51-2.58-2.68-1.55-4.28l1.12-1.75c.46-.7.7-1.52.7-2.37v-.7C5.25 5.85 8.27 2.75 12 2.75s6.75 3.1 6.75 6.96Z" opacity=".5"/><path fill="currentColor" d="M7.5 19.24c.65 1.74 2.4 3.01 4.5 3.01s3.85-1.27 4.5-3.01c-2.99.56-6.01.56-9 0Z"/>"#
         }
         Icono::Calculadora => {
             r#"<path d="M12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22ZM8.75 6.49998C8.75 6.08576 8.41421 5.74998 8 5.74998C7.58579 5.74998 7.25 6.08576 7.25 6.49998L7.25 7.74999H6C5.58579 7.74999 5.25 8.08578 5.25 8.49999C5.25 8.91421 5.58579 9.24999 6 9.24999L7.25 9.24999V10.5C7.25 10.9142 7.58579 11.25 8 11.25C8.41421 11.25 8.75 10.9142 8.75 10.5V9.24999H10C10.4142 9.24999 10.75 8.91421 10.75 8.49999C10.75 8.08578 10.4142 7.74999 10 7.74999H8.75L8.75 6.49998ZM14 7.74998C13.5858 7.74998 13.25 8.08576 13.25 8.49998C13.25 8.91419 13.5858 9.24998 14 9.24998H18C18.4142 9.24998 18.75 8.91419 18.75 8.49998C18.75 8.08576 18.4142 7.74998 18 7.74998H14ZM14 13.75C13.5858 13.75 13.25 14.0858 13.25 14.5C13.25 14.9142 13.5858 15.25 14 15.25H18C18.4142 15.25 18.75 14.9142 18.75 14.5C18.75 14.0858 18.4142 13.75 18 13.75H14ZM7.03033 13.9697C6.73744 13.6768 6.26256 13.6768 5.96967 13.9697C5.67678 14.2626 5.67678 14.7374 5.96967 15.0303L6.93935 16L5.96968 16.9697C5.67679 17.2626 5.67679 17.7374 5.96968 18.0303C6.26258 18.3232 6.73745 18.3232 7.03034 18.0303L8.00001 17.0607L8.96966 18.0303C9.26255 18.3232 9.73742 18.3232 10.0303 18.0303C10.3232 17.7374 10.3232 17.2626 10.0303 16.9697L9.06067 16L10.0303 15.0303C10.3232 14.7374 10.3232 14.2626 10.0303 13.9697C9.73744 13.6768 9.26256 13.6768 8.96967 13.9697L8.00001 14.9393L7.03033 13.9697ZM14 16.75C13.5858 16.75 13.25 17.0858 13.25 17.5C13.25 17.9142 13.5858 18.25 14 18.25H18C18.4142 18.25 18.75 17.9142 18.75 17.5C18.75 17.0858 18.4142 16.75 18 16.75H14Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/>"#
@@ -215,6 +219,36 @@ pub fn recordatorio_registro(enlace: Option<&str>) -> Markup {
             @if let Some(href) = enlace {
                 a href=(href) class="w-full shrink-0 rounded-xl bg-amber-500 px-4 py-2.5 text-center text-[13px] font-bold text-white shadow-sm transition-transform active:scale-95 sm:w-auto" {
                     "Registrar ahora"
+                }
+            }
+        }
+    }
+}
+
+/// Push reminder switch on the Registro. Rendered hidden: `app.js` shows it
+/// only where the browser supports push, in the state that applies (offer to
+/// turn it on, or say it is on with a way to turn it off).
+pub fn activar_notificaciones(clave_publica: &str) -> Markup {
+    html! {
+        section hidden data-notificaciones data-clave=(clave_publica)
+            class="mb-6 rounded-3xl border border-blue-100 bg-blue-50 px-5 py-4 print:hidden" {
+            div class="flex flex-wrap items-center gap-x-4 gap-y-3" {
+                div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-100 text-ios-blue" {
+                    (icono(Icono::Campana, "h-6 w-6"))
+                }
+                div class="min-w-48 flex-1" {
+                    p class="text-[15px] font-bold text-gray-900" { "Recordatorio de las 6 p. m." }
+                    p data-notificaciones-estado class="text-[13px] font-medium text-blue-800" {
+                        "De lunes a sábado, si aún no se registró ningún consumo."
+                    }
+                }
+                button type="button" data-notificaciones-activar
+                    class="w-full shrink-0 cursor-pointer rounded-xl bg-ios-blue px-4 py-2.5 text-[13px] font-bold text-white shadow-sm transition-transform active:scale-95 sm:w-auto" {
+                    "Activar"
+                }
+                button type="button" hidden data-notificaciones-desactivar
+                    class="w-full shrink-0 cursor-pointer rounded-xl bg-white px-4 py-2.5 text-[13px] font-bold text-ios-blue shadow-sm transition-transform active:scale-95 sm:w-auto" {
+                    "Desactivar"
                 }
             }
         }

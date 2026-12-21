@@ -41,6 +41,11 @@ pub const MIGRACIONES: &[Migracion] = &[
         sql: include_str!("../migrations/003_tipo_y_grado.sql"),
         propia_transaccion: false,
     },
+    Migracion {
+        version: 4,
+        sql: include_str!("../migrations/004_suscripciones_push.sql"),
+        propia_transaccion: false,
+    },
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -153,7 +158,7 @@ mod tests {
     use super::{MIGRACIONES, aplicar_pendientes, migrar, pendientes, version};
     use crate::test_support::{conexion, conexion_heredada};
 
-    const ULTIMA: u32 = 3;
+    const ULTIMA: u32 = 4;
 
     fn carpeta(nombre: &str) -> std::path::PathBuf {
         let ruta =

@@ -540,6 +540,131 @@
 
     initStudentFilter();
     initEditor();
+    initNotifications();
+  }
+
+  // Push reminder card (Registro): turn the 18:00 reminder on or off for this
+  // device. Hidden where the browser cannot do push or the user blocked it.
+  const PUSH_SYNC_KEY = 'kiosco:push-sync';
+  const PUSH_OFF_TEXT = 'De lunes a sábado, si aún no se registró ningún consumo.';
+  const PUSH_ON_TEXT = 'Activado en este dispositivo: de lunes a sábado, si aún no se registró ningún consumo.';
+
+  const base64UrlToBytes = (text) => {
+    const base64 = (text + '='.repeat((4 - (text.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+    return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  };
+
+  const sameKey = (buffer, key) => {
+    if (!buffer) return false;
+    const a = new Uint8Array(buffer);
+    const b = base64UrlToBytes(key);
+    return a.length === b.length && a.every((value, i) => value === b[i]);
+  };
+
+  const postJson = async (url, data) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  };
+
+  async function initNotifications() {
+    const card = document.querySelector('[data-notificaciones]');
+    if (!card) return;
+    if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return;
+    if (Notification.permission === 'denied') return;
+
+    const key = card.dataset.clave;
+    const status = card.querySelector('[data-notificaciones-estado]');
+    const turnOn = card.querySelector('[data-notificaciones-activar]');
+    const turnOff = card.querySelector('[data-notificaciones-desactivar]');
+    const show = (on) => {
+      status.textContent = on ? PUSH_ON_TEXT : PUSH_OFF_TEXT;
+      turnOn.hidden = on;
+      turnOff.hidden = !on;
+      card.hidden = false;
+    };
+    const busy = (button, value) => {
+      button.disabled = value;
+      if (value) button.setAttribute('aria-busy', 'true');
+      else button.removeAttribute('aria-busy');
+    };
+
+    let registration;
+    let subscription;
+    try {
+      registration = await navigator.serviceWorker.ready;
+      subscription = await registration.pushManager.getSubscription();
+      // Subscribed with an older server key: it can no longer be used.
+      if (subscription && !sameKey(subscription.options.applicationServerKey, key)) {
+        await subscription.unsubscribe();
+        subscription = null;
+      }
+      // Once per tab session, remind the server of this device (it may have
+      // been dropped, or another user may have signed in on it).
+      if (subscription && Notification.permission === 'granted') {
+        let synced = false;
+        try { synced = sessionStorage.getItem(PUSH_SYNC_KEY) === subscription.endpoint; } catch (_) { /* ignore */ }
+        if (!synced) {
+          await postJson('/notificaciones/suscripcion', subscription.toJSON());
+          try { sessionStorage.setItem(PUSH_SYNC_KEY, subscription.endpoint); } catch (_) { /* ignore */ }
+        }
+      }
+    } catch (error) {
+      console.error(error);
+      return;
+    }
+    if (!card.isConnected) return;
+    show(Boolean(subscription) && Notification.permission === 'granted');
+
+    turnOn.addEventListener('click', async () => {
+      busy(turnOn, true);
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          if (permission === 'denied') card.hidden = true;
+          return;
+        }
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlToBytes(key),
+        });
+        await postJson('/notificaciones/suscripcion', subscription.toJSON());
+        try { sessionStorage.setItem(PUSH_SYNC_KEY, subscription.endpoint); } catch (_) { /* ignore */ }
+        haptic(15);
+        show(true);
+        showToast('Recordatorio activado');
+      } catch (error) {
+        console.error(error);
+        showToast('No se pudo activar el recordatorio');
+      } finally {
+        busy(turnOn, false);
+      }
+    });
+
+    turnOff.addEventListener('click', async () => {
+      busy(turnOff, true);
+      try {
+        const current = await registration.pushManager.getSubscription();
+        if (current) {
+          await postJson('/notificaciones/baja', { endpoint: current.endpoint });
+          await current.unsubscribe();
+        }
+        try { sessionStorage.removeItem(PUSH_SYNC_KEY); } catch (_) { /* ignore */ }
+        subscription = null;
+        haptic();
+        show(false);
+        showToast('Recordatorio desactivado');
+      } catch (error) {
+        console.error(error);
+        showToast('No se pudo desactivar el recordatorio');
+      } finally {
+        busy(turnOff, false);
+      }
+    });
   }
 
   // Student list: free-text search + grade pills.

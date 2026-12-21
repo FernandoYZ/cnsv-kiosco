@@ -4,6 +4,12 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Agregado
+
+- **Recordatorio por notificación a las 6 p. m.** De lunes a sábado, si a esa hora aún no se registró ningún consumo, llega una notificación al celular. Al tocarla se abre el Registro. Cada usuario lo activa desde el Registro con «Activar», y lo puede desactivar ahí mismo.
+
 ## [1.1.1] - 2026-12-20
 
 ### Cambiado

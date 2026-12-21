@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use tokio_rusqlite::Connection;
 
-use crate::{auth::Auth, pagos::envios::EnviosRecientes};
+use crate::{auth::Auth, pagos::envios::EnviosRecientes, push::Push};
 
 /// Shared application state.
 #[derive(Clone)]
@@ -15,4 +15,6 @@ pub struct AppState {
     pub auth: Auth,
     /// Today's date: `fechas::hoy` in production, a fixed day in tests.
     pub hoy: fn() -> NaiveDate,
+    /// Push notifications; `None` when no VAPID key is configured.
+    pub push: Option<Push>,
 }

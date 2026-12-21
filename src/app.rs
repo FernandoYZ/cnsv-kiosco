@@ -16,7 +16,7 @@ use tower_http::{
 
 use crate::{
     assets, auth, cierre, cobranza, consumos, dashboard, db, error::AppError, estudiantes, pagos,
-    productos, state::AppState,
+    productos, push, state::AppState,
 };
 
 pub fn router(state: AppState) -> Router {
@@ -29,7 +29,13 @@ pub fn router(state: AppState) -> Router {
             "/consumos/{id_estudiante}",
             get(consumos::handler::editor).post(consumos::handler::guardar),
         )
-        .route("/productos", get(productos::handler::listar));
+        .route("/productos", get(productos::handler::listar))
+        // Push reminder on this device (`app.js`, from the Registro).
+        .route(
+            "/notificaciones/suscripcion",
+            post(push::handler::suscribir),
+        )
+        .route("/notificaciones/baja", post(push::handler::dar_de_baja));
 
     // Everything else needs `puede_editar = 1`.
     let con_edicion = Router::new()

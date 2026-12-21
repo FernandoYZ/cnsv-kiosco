@@ -40,6 +40,7 @@ Además:
 
 - **PWA instalable** en Android (Chrome y Samsung Internet).
 - **Copia diaria automática** de la base de datos en `database/backups/`; se conservan las últimas 30.
+- **Recordatorio por notificación** a las 18:00, de lunes a sábado, si ese día no se registró ningún consumo. Cada usuario lo activa en su dispositivo desde el Registro. Necesita una clave VAPID (ver [Notificaciones](#notificaciones)).
 
 ## Inicio rápido
 
@@ -72,7 +73,22 @@ Todos los valores tienen un valor por defecto dentro del binario: para arrancar 
 | `KIOSCO_DATABASE_PATH` | `database/database.db` | Base de datos SQLite (debe existir) |
 | `KIOSCO_BACKUP_DIR` | `database/backups` | Carpeta de las copias diarias |
 | `KIOSCO_COOKIE_SECURE` | `false` | `true` en producción (HTTPS) para que las cookies lleven `Secure` |
+| `KIOSCO_VAPID_PRIVATE_KEY` | sin valor | Clave privada para las notificaciones. Sin ella, las notificaciones quedan apagadas. Es un secreto: solo por variable de entorno, nunca en el archivo de configuración |
+| `KIOSCO_VAPID_SUBJECT` | sin valor | Contacto para los servicios push (`mailto:...` o `https://...`). Obligatorio si hay clave |
 | `RUST_LOG` | `info,tower_http=info` | Nivel de los logs |
+
+### Notificaciones
+
+El servidor firma los avisos con una clave VAPID propia y los cifra para cada dispositivo, así que solo ese navegador puede leerlos.
+
+```bash
+cnsv-kiosco vapid       # imprime una clave nueva: KIOSCO_VAPID_PRIVATE_KEY=...
+cnsv-kiosco notificar   # manda el recordatorio ahora a todos los dispositivos (para probar)
+```
+
+- La clave se genera **una sola vez**. Si cambia, los dispositivos suscritos dejan de recibir avisos y cada usuario tiene que volver a activarlos.
+- `notificar` usa la misma configuración que el servidor (variables y base de datos). Ignora el día y los consumos: siempre envía.
+- Los avisos salen hacia `fcm.googleapis.com` (Chrome en Android) y otros servicios push conocidos. El servidor solo acepta suscripciones de esos servicios.
 
 ## Usuarios y permisos
 
@@ -135,6 +151,7 @@ El despliegue reinicia el servicio, así que se cierran las sesiones abiertas: c
 | Cierre de sesión | Solo `POST /logout` con token CSRF: un enlace o una imagen en otro sitio no puede cerrar la sesión. `GET /logout` responde `405` |
 | Intentos de login | 5 fallos en 15 minutos por IP; un acierto reinicia el contador |
 | Caché | Las páginas se sirven con `no-store`; los estáticos, versionados e inmutables |
+| Notificaciones | El servidor solo envía a servicios push conocidos por HTTPS (FCM, Mozilla, Apple, Windows), así que una suscripción no puede apuntarlo a otra máquina. Cada aviso va cifrado para su dispositivo (RFC 8291) y firmado con la clave VAPID (RFC 8292) |
 
 > [!WARNING]
 > En producción la aplicación debe escuchar en `127.0.0.1` detrás de un proxy inverso. El límite de intentos de login toma la **última** IP de `X-Forwarded-For`, así que el proxy debe enviar ahí la IP real del cliente. Si hay una CDN delante (por ejemplo, Cloudflare), el proxy debe confiar solo en sus rangos y tomar la IP de su cabecera; de lo contrario, todos los usuarios comparten el mismo contador.
@@ -153,6 +170,7 @@ cnsv-kiosco/
 │   ├── consumos/             # Registro, editor y resumen del día
 │   ├── pagos/                # Pagos y comprobante
 │   ├── cobranza/, cierre/    # Deudores y cierre del día
+│   ├── push/                 # Notificaciones: suscripciones, envío y recordatorio de las 18:00
 │   ├── estudiantes/, productos/
 │   ├── templates/            # Layout y componentes Maud
 │   ├── backup.rs, db.rs, config.rs, assets.rs

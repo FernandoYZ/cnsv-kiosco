@@ -26,8 +26,8 @@ use crate::{
     state::AppState,
     templates::{
         components::{
-            Icono, avatar, estado_vacio, icono, ios_nav, mensaje_flash, monto,
-            recordatorio_registro, selector_dia,
+            Icono, activar_notificaciones, avatar, estado_vacio, icono, ios_nav, mensaje_flash,
+            monto, recordatorio_registro, selector_dia,
         },
         layout,
     },
@@ -141,6 +141,7 @@ pub async fn inicio(
                     p class="mt-2 text-[19px] font-medium text-ios-gray" { "Selecciona el área de trabajo para hoy" }
                 }
                 @if recordar { (recordatorio_registro(None)) }
+                @if let Some(push) = &state.push { (activar_notificaciones(push.clave_publica())) }
                 div class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3" {
                     (tarjeta("/registro/menor", Icono::Estudiantes, "bg-indigo-50 text-indigo-600 group-active:bg-indigo-600 group-active:text-white", "Sector Menor", html! { "Primaria y Bajos" br; "Secundaria" }, true))
                     (tarjeta("/registro/mayor", Icono::Estudiantes, "bg-blue-50 text-blue-600 group-active:bg-blue-600 group-active:text-white", "Sector Mayor", html! { "3ro a 5to de" br; "Secundaria" }, true))

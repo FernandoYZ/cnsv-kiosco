@@ -135,6 +135,7 @@ pub fn estado_con(db: tokio_rusqlite::Connection) -> AppState {
         // A fixed school day, so date-dependent screens (the registration
         // reminder) render the same whatever day the suite runs.
         hoy: || chrono::NaiveDate::from_ymd_opt(2026, 12, 21).expect("valid date"),
+        push: None,
     }
 }
 

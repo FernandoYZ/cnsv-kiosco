@@ -8,6 +8,7 @@ mod fechas_url;
 mod inicio;
 mod login;
 mod logout;
+mod notificaciones;
 mod pagos;
 mod permisos;
 mod productos;

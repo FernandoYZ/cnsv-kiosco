@@ -2,6 +2,7 @@
 // (Chrome, Samsung Internet): those browsers want a service worker that
 // handles `fetch`. Nothing is cached, so balances and consumption are never
 // shown stale; without connection, page loads show a short notice instead.
+// It also shows the server's push reminders (`src/push`).
 
 const OFFLINE_HTML = `<!doctype html>
 <html lang="es-PE">
@@ -43,5 +44,35 @@ self.addEventListener('fetch', (event) => {
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
       }),
     ),
+  );
+});
+
+// Push reminder: `{ title, body, url }`, encrypted by the server for this browser.
+self.addEventListener('push', (event) => {
+  let aviso = {};
+  try {
+    aviso = event.data ? event.data.json() : {};
+  } catch (_) { /* not JSON: show the defaults */ }
+  event.waitUntil(
+    self.registration.showNotification(aviso.title || 'Kiosco del Valle', {
+      body: aviso.body || '',
+      icon: '/public/images/icon-192.png',
+      // One reminder at a time: a new one replaces the previous.
+      tag: 'recordatorio-registro',
+      data: { url: aviso.url || '/registro' },
+    }),
+  );
+});
+
+// Tapping the notification opens its page, reusing an open window of the app.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/registro', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
+      const abierta = ventanas.find((v) => new URL(v.url).origin === self.location.origin);
+      if (abierta) return abierta.focus().then((v) => v.navigate(url));
+      return self.clients.openWindow(url);
+    }),
   );
 });
