@@ -132,7 +132,9 @@ pub fn estado_con(db: tokio_rusqlite::Connection) -> AppState {
         envios_pago: EnviosRecientes::default(),
         envios_consumo: EnviosRecientes::default(),
         auth: Auth::new(false),
-        hoy: crate::fechas::hoy,
+        // A fixed school day, so date-dependent screens (the registration
+        // reminder) render the same whatever day the suite runs.
+        hoy: || chrono::NaiveDate::from_ymd_opt(2026, 12, 21).expect("valid date"),
     }
 }
 

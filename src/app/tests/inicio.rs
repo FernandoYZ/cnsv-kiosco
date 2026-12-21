@@ -74,9 +74,11 @@ async fn sin_deuda_la_columna_pagos_no_se_resalta() {
     let estado = estado().await;
     let s = editor(&estado);
     let html = texto(enviar(&router(estado), get(&s, "/?fecha=2026-10-26&grado=3")).await).await;
-    assert!(html.contains("Alva, Ana"));
+    // Only the weekly table: the registration reminder above it is amber too.
+    let tabla = &html[html.find("<table").expect("weekly table")..];
+    assert!(tabla.contains("Alva, Ana"));
     assert!(
-        !html.contains("bg-amber-100"),
+        !tabla.contains("bg-amber-100"),
         "nothing to collect, nothing to highlight"
     );
 }
@@ -91,5 +93,6 @@ async fn con_deuda_y_sin_pagos_la_columna_pagos_se_resalta() {
     .await;
     let s = editor(&estado);
     let html = texto(enviar(&router(estado), get(&s, "/?fecha=2026-10-26&grado=3")).await).await;
-    assert!(html.contains("bg-amber-100"));
+    let tabla = &html[html.find("<table").expect("weekly table")..];
+    assert!(tabla.contains("bg-amber-100"));
 }
