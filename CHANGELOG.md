@@ -4,6 +4,13 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Cambiado
+
+- **Pantallas que cambian sin parpadeo.** Al tocar un enlace solo se reemplaza el contenido, con un fundido corto: ya no se recarga la página entera ni se ve la pantalla en blanco. La página se empieza a pedir apenas el dedo toca el enlace, y si tarda aparece una barra fina arriba. Atrás y Adelante vuelven a la misma posición de la pantalla.
+- **Pestañas de grados al instante.** En la tabla semanal y en Cobranza, la pestaña tocada se marca de inmediato, la tira de grados no vuelve al inicio y el grado elegido siempre queda a la vista.
+
 ## [1.0.12] - 2026-12-14
 
 ### Agregado

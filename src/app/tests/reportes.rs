@@ -109,3 +109,29 @@ async fn solo_activos_combina_con_el_grado_en_los_enlaces() {
         "switch keeps grado and turns itself on"
     );
 }
+
+#[tokio::test]
+async fn el_filtro_de_grado_activo_en_cobranza_se_marca_como_pagina_actual() {
+    let estado = con_deuda_de_una_baja().await;
+    let s = editor(&estado);
+    let app = router(estado);
+    let html = texto(enviar(&app, get(&s, "/cobranza?grado=3")).await).await;
+    let actuales: Vec<&str> = html
+        .match_indices(r#"aria-current="page""#)
+        .map(|(i, _)| &html[..i])
+        .collect();
+    assert_eq!(actuales.len(), 1, "only the active filter is current");
+    let pill = &actuales[0][actuales[0].rfind("<a ").unwrap()..];
+    assert!(pill.contains(r#"href="/cobranza?grado=3""#), "{pill}");
+
+    let todos = texto(enviar(&app, get(&s, "/cobranza")).await).await;
+    let inicio = todos
+        .find(r#"aria-current="page""#)
+        .expect("\"Todos\" is current");
+    let pill = &todos[todos[..inicio].rfind("<a ").unwrap()..];
+    assert!(
+        pill.starts_with(r#"<a href="/cobranza""#),
+        "{}",
+        &pill[..80]
+    );
+}

@@ -173,6 +173,51 @@
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+
+  /* Pressed state on tap, before the next screen arrives. */
+  [data-tabs] a,
+  td a {
+    transition: opacity 120ms ease-out;
+  }
+
+  [data-tabs] a:active,
+  td a:active {
+    opacity: 0.55;
+  }
+
+  /* Thin progress bar shown by app.js while a slow screen loads. */
+  .nav-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 200;
+    width: 100%;
+    height: 3px;
+    background: var(--color-ios-blue);
+    transform-origin: left;
+    animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+    pointer-events: none;
+    view-transition-name: nav-progress;
+  }
+}
+
+@keyframes nav-progress {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(0.95);
+  }
+}
+
+/* No double-tap zoom delay on controls. */
+a,
+button,
+select,
+label,
+summary {
+  touch-action: manipulation;
 }
 
 /* Cross-fade between server-rendered pages (browsers without support just load the page). */

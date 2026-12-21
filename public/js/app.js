@@ -4,6 +4,12 @@
   'use strict';
 
   const TOAST_KEY = 'kiosco:toast';
+  // A page fetched on press/hover is used only if the tap follows soon after,
+  // so data shown is never older than this.
+  const PREFETCH_TTL_MS = 5000;
+  // The progress bar only appears when a screen takes longer than this.
+  const PROGRESS_DELAY_MS = 150;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   function showToast(text) {
     const el = document.createElement('div');
@@ -19,46 +25,6 @@
     setTimeout(() => el.remove(), 2200);
   }
 
-  // Toast rendered by the server (`?ok=`): fade out and drop the parameter so a
-  // reload does not show it again.
-  const toast = document.querySelector('[data-toast]');
-  if (toast) {
-    fadeOut(toast);
-    const url = new URL(location.href);
-    if (url.searchParams.has('ok')) {
-      url.searchParams.delete('ok');
-      history.replaceState(null, '', url);
-    }
-  }
-
-  // Toast carried over after going back in history (see form submission below).
-  try {
-    const pending = sessionStorage.getItem(TOAST_KEY);
-    if (pending) {
-      sessionStorage.removeItem(TOAST_KEY);
-      showToast(pending);
-    }
-  } catch (_) { /* storage unavailable */ }
-
-  // Some browsers (Safari) restore pages from the back-forward cache even with
-  // `Cache-Control: no-store`; reload so data is never stale after going back.
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) location.reload();
-  });
-
-  // Links with data-replace swap the current history entry (e.g. "Editar"),
-  // so going back does not step through every intermediate state.
-  document.addEventListener('click', (event) => {
-    const link = event.target.closest('a[data-replace]');
-    if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    event.preventDefault();
-    location.replace(link.href);
-  });
-
-  // POST forms: confirm if asked, block double submits and keep the history
-  // like a native app. The server answers with a redirect (PRG); instead of
-  // pushing a new entry we either replace the current one (same screen) or go
-  // back when the destination is the screen we came from.
   const withoutOk = (url) => {
     const copy = new URL(url, location.href);
     copy.searchParams.delete('ok');
@@ -71,6 +37,267 @@
     return match ? match[1] : '';
   };
 
+  // ---------------------------------------------------------------------------
+  // In-app navigation. Links and redirects are fetched and only the <body> is
+  // swapped (inside a view transition when supported), so screens change
+  // without the white flash of a full page load. Pages are still rendered by
+  // the server and always fetched fresh: nothing is cached beyond a few seconds
+  // of prefetch. Anything unexpected falls back to a regular page load.
+  //
+  // Each history entry remembers the screen it was opened from (`from`), which
+  // replaces `document.referrer` (it does not change on pushState), and its
+  // vertical scroll, restored when going back.
+  // ---------------------------------------------------------------------------
+
+  history.scrollRestoration = 'manual';
+
+  const state = () => (history.state && history.state.kiosco ? history.state : null);
+  const setState = (patch, url) => {
+    try {
+      history.replaceState({ ...(state() || { kiosco: true }), ...patch }, '', url);
+    } catch (_) { /* Safari throttles replaceState; losing one update is harmless */ }
+  };
+
+  if (!state()) setState({ from: document.referrer || null, scroll: 0 });
+
+  // Stylesheets and scripts of the document head. After a deploy they change
+  // (hashed URLs); then a full load picks up the new assets.
+  const assetKey = (doc) => [...doc.head.querySelectorAll('link[rel="stylesheet"], script[src]')]
+    .map((el) => el.getAttribute('href') || el.getAttribute('src'))
+    .join(' ');
+  const currentAssets = assetKey(document);
+
+  // Scripts already executed (head and body), so a page swapped in twice does
+  // not load its libraries twice.
+  const loadedScripts = new Set([...document.scripts].map((s) => s.src).filter(Boolean));
+
+  function routable(link) {
+    if (!link || !link.href || link.hasAttribute('download') || link.hasAttribute('data-reload')) return false;
+    if (link.target && link.target !== '_self') return false;
+    const url = new URL(link.href, location.href);
+    if (url.origin !== location.origin) return false;
+    if (url.pathname.startsWith('/public/') || url.pathname === '/sw.js') return false;
+    // In-page anchor.
+    if (url.hash && url.pathname === location.pathname && url.search === location.search) return false;
+    return true;
+  }
+
+  const prefetched = new Map();
+
+  function load(url, signal) {
+    return fetch(url, { credentials: 'same-origin', signal, headers: { Accept: 'text/html' } })
+      .then(async (response) => ({ response, html: await response.text() }));
+  }
+
+  function prefetch(url) {
+    const key = url.href;
+    const hit = prefetched.get(key);
+    if (hit && Date.now() - hit.at < PREFETCH_TTL_MS) return;
+    const promise = load(key);
+    promise.catch(() => prefetched.delete(key));
+    prefetched.set(key, { promise, at: Date.now() });
+  }
+
+  function takePrefetched(url) {
+    const hit = prefetched.get(url.href);
+    prefetched.delete(url.href);
+    return hit && Date.now() - hit.at < PREFETCH_TTL_MS ? hit.promise : null;
+  }
+
+  // Thin bar at the top, only for slow answers: instant screens stay clean.
+  function startProgress() {
+    let bar = null;
+    const timer = setTimeout(() => {
+      bar = document.createElement('div');
+      bar.className = 'nav-progress';
+      bar.setAttribute('aria-hidden', 'true');
+      document.documentElement.appendChild(bar);
+    }, PROGRESS_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      if (bar) bar.remove();
+    };
+  }
+
+  function fullLoad(url, mode) {
+    if (mode === 'replace') location.replace(url);
+    else if (mode === 'pop') location.reload();
+    else location.assign(url);
+  }
+
+  // Run the <script> tags of a swapped-in body (DOMParser leaves them inert).
+  async function runScripts(root) {
+    for (const old of root.querySelectorAll('script')) {
+      if (old.src && loadedScripts.has(old.src)) continue;
+      const script = document.createElement('script');
+      for (const attr of old.attributes) script.setAttribute(attr.name, attr.value);
+      script.textContent = old.textContent;
+      let done = null;
+      if (old.src) {
+        loadedScripts.add(old.src);
+        script.async = false;
+        done = new Promise((resolve) => {
+          script.onload = resolve;
+          // Flaky network: try again the next time the screen is opened.
+          script.onerror = () => { loadedScripts.delete(old.src); resolve(); };
+        });
+      }
+      old.replaceWith(script);
+      if (done) await done;
+    }
+  }
+
+  let navigationId = 0;
+  let inFlight = null;
+
+  // mode: 'push' (new screen), 'replace' (same history entry) or 'pop'
+  // (back/forward: the URL already changed). `ready` is an answer already in
+  // hand, such as the redirect that followed a form submission. Resolves once
+  // the new screen is shown.
+  async function navigate(url, mode, ready) {
+    const id = ++navigationId;
+    clearTimeout(hoverTimer);
+    // A pending scroll save would land on whichever entry is current later.
+    clearTimeout(saveTimer);
+    if (inFlight) inFlight.abort();
+    const controller = new AbortController();
+    inFlight = controller;
+    const stopProgress = startProgress();
+
+    let result = ready;
+    let failed = false;
+    try {
+      if (!result) result = await (takePrefetched(url) || load(url.href, controller.signal));
+    } catch (_) {
+      failed = true;
+    }
+    stopProgress();
+    if (id !== navigationId) return; // a newer tap won
+    inFlight = null;
+    if (failed) {
+      // Offline or network error: a regular load shows the browser's (or the
+      // service worker's) own page.
+      fullLoad(url.href, mode);
+      return;
+    }
+
+    const { response, html } = result;
+    const target = new URL(response.url || url.href);
+    const type = response.headers.get('content-type') || '';
+    const doc = type.includes('text/html') ? new DOMParser().parseFromString(html, 'text/html') : null;
+    // Expired session (redirect to /login), non-HTML answers and a new deploy
+    // get a regular load.
+    if (!doc || !doc.body || target.pathname === '/login' || assetKey(doc) !== currentAssets) {
+      fullLoad(target.href, mode);
+      return;
+    }
+
+    // A link to the screen already shown refreshes it, like a regular link
+    // does: no duplicate history entry.
+    if (mode === 'push' && target.href === location.href) mode = 'replace';
+    const samePath = target.pathname === location.pathname;
+    let scroll = samePath ? window.scrollY : 0;
+    if (mode === 'push') {
+      setState({ scroll: window.scrollY });
+      history.pushState({ kiosco: true, from: location.href, scroll: 0 }, '', target.href);
+    } else if (mode === 'replace') {
+      setState({ scroll }, target.href);
+    } else {
+      scroll = (state() && state().scroll) || 0;
+      if (target.href !== location.href) setState({}, target.href);
+    }
+
+    const swap = () => {
+      // Horizontal strips (grade tabs, the weekly table) keep their position.
+      const kept = new Map();
+      document.querySelectorAll('[data-keep-scroll]').forEach((el) => kept.set(el.dataset.keepScroll, el.scrollLeft));
+      document.title = doc.title;
+      document.body.replaceWith(doc.body);
+      document.querySelectorAll('[data-keep-scroll]').forEach((el) => {
+        if (kept.has(el.dataset.keepScroll)) el.scrollLeft = kept.get(el.dataset.keepScroll);
+      });
+      window.scrollTo(0, scroll);
+      initPage();
+    };
+
+    // With a view transition the swap runs a frame later: scripts of the new
+    // body wait for it.
+    const swapped = document.startViewTransition && !reducedMotion.matches && document.visibilityState === 'visible'
+      ? document.startViewTransition(swap).updateCallbackDone
+      : Promise.resolve().then(swap);
+    return swapped
+      .then(() => runScripts(document.body))
+      .then(() => { if (id === navigationId) initReceipt(); })
+      .catch((error) => console.error(error));
+  }
+
+  // Tabs answer at once: the tapped one turns active before the page arrives.
+  function markTab(link) {
+    const tabs = link.closest('[data-tabs]');
+    if (!tabs) return;
+    const current = tabs.querySelector('[aria-current="page"]');
+    if (!current || current === link) return;
+    const activeClass = current.className;
+    current.className = link.className;
+    link.className = activeClass;
+    current.removeAttribute('aria-current');
+    link.setAttribute('aria-current', 'page');
+  }
+
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[href]');
+    if (!routable(link)) return;
+    event.preventDefault();
+    markTab(link);
+    // Links with data-replace swap the current history entry (e.g. "Editar"),
+    // so going back does not step through every intermediate state.
+    navigate(new URL(link.href, location.href), link.hasAttribute('data-replace') ? 'replace' : 'push');
+  });
+
+  // Start fetching as soon as the finger touches a link (~100-200 ms before
+  // the click), or when the mouse rests on it.
+  document.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    clearTimeout(hoverTimer);
+    const link = event.target.closest('a[href]');
+    if (routable(link)) prefetch(new URL(link.href, location.href));
+  }, { passive: true });
+
+  // Real mouse only: touch screens also fire emulated hover events after a tap.
+  let hoverTimer = null;
+  document.addEventListener('pointerover', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    const link = event.target.closest('a[href]');
+    // After a swap the cursor rests on the new screen's link to itself.
+    if (!routable(link) || link.href === location.href) return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => prefetch(new URL(link.href, location.href)), 80);
+  });
+  document.addEventListener('pointerout', () => clearTimeout(hoverTimer));
+
+  // iOS only applies :active styles when the page listens to touches.
+  document.addEventListener('touchstart', () => {}, { passive: true });
+
+
+  window.addEventListener('popstate', () => {
+    if (!state()) {
+      location.reload();
+      return;
+    }
+    navigate(new URL(location.href), 'pop');
+  });
+
+  // Some browsers (Safari) restore pages from the back-forward cache even with
+  // `Cache-Control: no-store`; reload so data is never stale after going back.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) location.reload();
+  });
+
+  // POST forms: confirm if asked, block double submits and keep the history
+  // like a native app. The server answers with a redirect (PRG); instead of
+  // pushing a new entry we either replace the current one (same screen) or go
+  // back when the destination is the screen we came from.
   document.addEventListener('submit', async (event) => {
     const form = event.target;
     const message = form.dataset.confirm;
@@ -83,6 +310,8 @@
     event.preventDefault();
     if (form.dataset.sent) return;
     form.dataset.sent = '1';
+    // Data changes now: pages fetched before the submit are outdated.
+    prefetched.clear();
     const body = new URLSearchParams(new FormData(form));
     form.querySelectorAll('button[type="submit"]').forEach((button) => {
       button.disabled = true;
@@ -122,52 +351,120 @@
 
     const target = new URL(response.url);
     const here = withoutOk(location.href);
-    const referrer = document.referrer ? withoutOk(document.referrer) : null;
+    const from = state() && state().from;
+    const previous = from ? withoutOk(from) : null;
     // Leaving the session never goes back: after login the /login entry was
     // replaced, so the previous history entry may be outside the app.
     const leavingSession = target.pathname === '/login';
 
-    if (!leavingSession && target.pathname !== here.pathname && referrer
-        && referrer.origin === here.origin && referrer.pathname === target.pathname) {
+    if (leavingSession) {
+      location.replace(target.href);
+    } else if (target.pathname !== here.pathname && previous
+        && previous.origin === here.origin && previous.pathname === target.pathname) {
       const text = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-toast]');
       try { if (text) sessionStorage.setItem(TOAST_KEY, text.textContent.trim()); } catch (_) { /* ignore */ }
       history.back();
     } else {
-      location.replace(target.href);
+      // The redirect's page is already here: show it without another request.
+      navigate(target, 'replace', { response, html });
     }
   });
 
   // <button data-back> goes back in history.
-  document.querySelectorAll('[data-back]').forEach((button) => {
-    button.addEventListener('click', () => history.back());
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('[data-back]')) history.back();
   });
 
   // <select data-navigate>: option values are URLs.
-  document.querySelectorAll('select[data-navigate]').forEach((select) => {
-    select.addEventListener('change', () => { location.href = select.value; });
+  document.addEventListener('change', (event) => {
+    const select = event.target.closest('select[data-navigate]');
+    if (select) navigate(new URL(select.value, location.href), 'push');
   });
 
-  // Bottom navigation hides while scrolling down.
-  const bottomNav = document.getElementById('bottom-nav');
-  if (bottomNav) {
-    let lastY = 0;
-    let ticking = false;
-    window.addEventListener('scroll', () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        const current = window.scrollY;
+  // Bottom navigation hides while scrolling down. The scroll position is also
+  // saved in the history entry, to restore it when coming back.
+  let lastY = 0;
+  let ticking = false;
+  let saveTimer = null;
+  window.addEventListener('scroll', () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => setState({ scroll: window.scrollY }), 250);
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      const bottomNav = document.getElementById('bottom-nav');
+      const current = window.scrollY;
+      if (bottomNav) {
         if (current > lastY && current > 50) bottomNav.style.transform = 'translateY(calc(100% + 40px))';
         else if (current < lastY) bottomNav.style.transform = '';
-        lastY = Math.max(current, 0);
-        ticking = false;
-      });
-    }, { passive: true });
+      }
+      lastY = Math.max(current, 0);
+      ticking = false;
+    });
+  }, { passive: true });
+
+  // <button data-share-text="...">: share a text message (WhatsApp, SMS…).
+  // Falls back to WhatsApp Web where the Web Share API is not available.
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-share-text]');
+    if (!button) return;
+    const text = button.dataset.shareText;
+    if (navigator.share) {
+      try { await navigator.share({ text }); } catch (_) { /* cancelled */ }
+    } else {
+      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Per-screen setup: runs on the first load and after every swapped screen.
+  // Listeners attached here belong to elements of the current <body>, so they
+  // go away with it.
+  // ---------------------------------------------------------------------------
+
+  function initPage() {
+    lastY = window.scrollY;
+
+    // Toast rendered by the server (`?ok=`): fade out and drop the parameter so
+    // a reload does not show it again.
+    const toast = document.querySelector('[data-toast]');
+    if (toast) {
+      fadeOut(toast);
+      const url = new URL(location.href);
+      if (url.searchParams.has('ok')) {
+        url.searchParams.delete('ok');
+        setState({}, url);
+      }
+    }
+
+    // Toast carried over after going back in history (see form submission).
+    try {
+      const pending = sessionStorage.getItem(TOAST_KEY);
+      if (pending) {
+        sessionStorage.removeItem(TOAST_KEY);
+        showToast(pending);
+      }
+    } catch (_) { /* storage unavailable */ }
+
+    // The active tab is always visible, also when it is far along the strip.
+    document.querySelectorAll('[data-tabs]').forEach((tabs) => {
+      const current = tabs.querySelector('[aria-current="page"]');
+      if (!current) return;
+      const start = current.offsetLeft - tabs.offsetLeft;
+      const end = start + current.offsetWidth;
+      if (start < tabs.scrollLeft || end > tabs.scrollLeft + tabs.clientWidth) {
+        tabs.scrollLeft = start - (tabs.clientWidth - current.offsetWidth) / 2;
+      }
+    });
+
+    initStudentFilter();
+    initEditor();
   }
 
   // Student list: free-text search + grade pills.
-  const filter = document.querySelector('[data-student-filter]');
-  if (filter) {
+  function initStudentFilter() {
+    const filter = document.querySelector('[data-student-filter]');
+    if (!filter) return;
     const rows = filter.querySelectorAll('[data-row]');
     const pills = filter.querySelectorAll('[data-filter-grade]');
     const search = filter.querySelector('[data-filter-search]');
@@ -198,8 +495,9 @@
   }
 
   // Consumption editor: +/- steppers and live total.
-  const editor = document.querySelector('[data-consumo-editor]');
-  if (editor) {
+  function initEditor() {
+    const editor = document.querySelector('[data-consumo-editor]');
+    if (!editor) return;
     const total = editor.querySelector('[data-total]');
     const items = [...editor.querySelectorAll('[data-product]')];
 
@@ -228,94 +526,88 @@
     render();
   }
 
-  // <button data-share-text="...">: share a text message (WhatsApp, SMS…).
-  // Falls back to WhatsApp Web where the Web Share API is not available.
-  document.addEventListener('click', async (event) => {
-    const button = event.target.closest('button[data-share-text]');
-    if (!button) return;
-    const text = button.dataset.shareText;
-    if (navigator.share) {
-      try { await navigator.share({ text }); } catch (_) { /* cancelled */ }
-    } else {
-      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
-    }
-  });
-
   // Weekly receipt as a PNG, rendered with html-to-image (same library as the
   // Go app): the browser renders the node, so Tailwind v4 `oklch()` colors work.
-  // The image is prepared as soon as the page loads, because browsers only
+  // The image is prepared as soon as the page is ready, because browsers only
   // allow sharing/copying right after the tap; rendering after the tap could
-  // let that permission expire.
-  const receipt = document.getElementById('comprobante');
-  let receiptPromise = null;
-  const renderReceipt = () => htmlToImage.toBlob(receipt, { pixelRatio: 2, backgroundColor: '#ffffff' });
-  const getReceipt = () => {
-    if (!receiptPromise) {
-      receiptPromise = (async () => {
-        if (typeof htmlToImage === 'undefined') throw new Error('html-to-image is not loaded');
-        await document.fonts.ready;
-        // Safari can miss web fonts on the first pass; the second render is reliable.
-        await renderReceipt();
-        return renderReceipt();
-      })();
-      receiptPromise.catch(() => { receiptPromise = null; });
-    }
-    return receiptPromise;
-  };
-  if (receipt) {
-    window.addEventListener('load', () => getReceipt().catch((error) => console.error(error)));
-  }
+  // let that permission expire. Runs once html-to-image is loaded.
+  function initReceipt() {
+    const receipt = document.getElementById('comprobante');
+    if (!receipt) return;
+    let receiptPromise = null;
+    const renderReceipt = () => htmlToImage.toBlob(receipt, { pixelRatio: 2, backgroundColor: '#ffffff' });
+    const getReceipt = () => {
+      if (!receiptPromise) {
+        receiptPromise = (async () => {
+          if (typeof htmlToImage === 'undefined') throw new Error('html-to-image is not loaded');
+          await document.fonts.ready;
+          // Safari can miss web fonts on the first pass; the second render is reliable.
+          await renderReceipt();
+          return renderReceipt();
+        })();
+        receiptPromise.catch(() => { receiptPromise = null; });
+      }
+      return receiptPromise;
+    };
+    getReceipt().catch((error) => console.error(error));
 
-  // Share the receipt image directly (mobile share sheet → WhatsApp, etc.).
-  const shareButton = document.querySelector('[data-share-receipt]');
-  if (shareButton && receipt) {
-    const probe = new File([''], 'probe.png', { type: 'image/png' });
-    if (navigator.canShare && navigator.canShare({ files: [probe] })) {
-      shareButton.hidden = false;
-      const label = shareButton.querySelector('span');
-      shareButton.addEventListener('click', async () => {
+    // Share the receipt image directly (mobile share sheet → WhatsApp, etc.).
+    const shareButton = document.querySelector('[data-share-receipt]');
+    if (shareButton) {
+      const probe = new File([''], 'probe.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [probe] })) {
+        shareButton.hidden = false;
+        const label = shareButton.querySelector('span');
+        shareButton.addEventListener('click', async () => {
+          try {
+            const file = new File([await getReceipt()], shareButton.dataset.fileName, { type: 'image/png' });
+            await navigator.share({ files: [file], text: shareButton.dataset.caption });
+          } catch (error) {
+            if (error.name === 'AbortError') return; // user closed the share sheet
+            console.error(error);
+            label.textContent = '✗ Reintenta';
+            setTimeout(() => { label.textContent = 'Compartir'; }, 2000);
+          }
+        });
+      }
+    }
+
+    // Copy as PNG (download when clipboard images are unsupported).
+    const copyButton = document.querySelector('[data-copy-receipt]');
+    if (copyButton) {
+      const label = copyButton.querySelector('span');
+      const setButton = (text, busy) => { label.textContent = text; copyButton.disabled = busy; };
+
+      copyButton.addEventListener('click', async () => {
+        setButton('Generando…', true);
         try {
-          const file = new File([await getReceipt()], shareButton.dataset.fileName, { type: 'image/png' });
-          await navigator.share({ files: [file], text: shareButton.dataset.caption });
+          if (navigator.clipboard && window.ClipboardItem) {
+            // Passing the promise keeps the tap's permission (required by Safari).
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': getReceipt() })]);
+            setButton('✓ Copiado', true);
+          } else {
+            const blob = await getReceipt();
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = copyButton.dataset.fileName || 'nota-venta.png';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            setButton('✓ Descargado', true);
+          }
         } catch (error) {
-          if (error.name === 'AbortError') return; // user closed the share sheet
           console.error(error);
-          label.textContent = '✗ Reintenta';
-          setTimeout(() => { label.textContent = 'Compartir'; }, 2000);
+          setButton('✗ Error', true);
         }
+        setTimeout(() => setButton('Copiar', false), 2000);
       });
     }
   }
 
-  // Weekly receipt: copy as PNG (download when clipboard images are unsupported).
-  const copyButton = document.querySelector('[data-copy-receipt]');
-  if (copyButton && receipt) {
-    const label = copyButton.querySelector('span');
-    const setState = (text, busy) => { label.textContent = text; copyButton.disabled = busy; };
-
-    copyButton.addEventListener('click', async () => {
-      setState('Generando…', true);
-      try {
-        if (navigator.clipboard && window.ClipboardItem) {
-          // Passing the promise keeps the tap's permission (required by Safari).
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': getReceipt() })]);
-          setState('✓ Copiado', true);
-        } else {
-          const blob = await getReceipt();
-          const link = document.createElement('a');
-          link.href = URL.createObjectURL(blob);
-          link.download = copyButton.dataset.fileName || 'nota-venta.png';
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-          setState('✓ Descargado', true);
-        }
-      } catch (error) {
-        console.error(error);
-        setState('✗ Error', true);
-      }
-      setTimeout(() => setState('Copiar', false), 2000);
-    });
-  }
+  initPage();
+  window.scrollTo(0, (state() && state().scroll) || 0);
+  // First load: html-to-image is a deferred script that runs before `load`.
+  if (document.readyState === 'complete') initReceipt();
+  else window.addEventListener('load', initReceipt, { once: true });
 
   // Service worker: lets Chrome and Samsung Internet install the app (not a shortcut).
   if ('serviceWorker' in navigator) {

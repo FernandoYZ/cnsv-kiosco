@@ -65,7 +65,7 @@ fn vista(deudores: &[&Saldo], al_dia: usize, grupo: Option<Grupo>, solo_activos:
     let total: f64 = deudores.iter().map(|s| s.saldo).sum();
     let hoy = fechas::hoy();
     let pill = |href: String, etiqueta: &str, activo: bool| {
-        html! { a href=(href) data-replace class=(if activo { "pill pill-active" } else { "pill" }) { (etiqueta) } }
+        html! { a href=(href) data-replace aria-current=[activo.then_some("page")] class=(if activo { "pill pill-active" } else { "pill" }) { (etiqueta) } }
     };
 
     // Filters live in the URL: each link keeps the other one.
@@ -98,7 +98,7 @@ fn vista(deudores: &[&Saldo], al_dia: usize, grupo: Option<Grupo>, solo_activos:
                         span class="badge inline-flex items-center gap-1.5 bg-gray-100 text-gray-700" { span class="h-1.5 w-1.5 rounded-full bg-ios-green" {} (al_dia) " al día" }
                     }
                 }
-                nav class="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mb-6 sm:px-1" aria-label="Filtrar por grado" {
+                nav class="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mb-6 sm:px-1" aria-label="Filtrar por grado" data-tabs data-keep-scroll="grados" {
                     (pill(ruta(None, solo_activos), "Todos", grupo.is_none()))
                     @for g in Grupo::todos() {
                         (pill(ruta(Some(g), solo_activos), g.nombre(), grupo == Some(g)))

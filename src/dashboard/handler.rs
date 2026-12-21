@@ -212,7 +212,7 @@ fn vista(
                 (cabecera(lunes, grupo))
 
                 div class="sticky top-0 z-20 mb-4 rounded-xl border border-gray-200 bg-white" {
-                    nav class="no-scrollbar -mb-px flex space-x-2 overflow-x-auto" aria-label="Grados" {
+                    nav class="no-scrollbar -mb-px flex space-x-2 overflow-x-auto" aria-label="Grados" data-tabs data-keep-scroll="grados" {
                         @for g in Grupo::todos() {
                             a href=(rutas::semana(lunes, Some(g)))
                                 aria-current=[(g == grupo).then_some("page")]
@@ -224,7 +224,7 @@ fn vista(
                 }
 
                 div class="rounded-xl border border-gray-200 bg-white shadow-sm" {
-                    div class="overflow-x-auto" {
+                    div class="overflow-x-auto" data-keep-scroll="semana" {
                         table class="tabla-consumo min-w-full divide-y divide-gray-200" {
                             thead {
                                 tr class="bg-gray-50" {
