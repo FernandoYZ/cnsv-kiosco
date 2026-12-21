@@ -106,10 +106,11 @@ fn vista(deudores: &[&Saldo], al_dia: usize, grupo: Option<Grupo>, solo_activos:
                 }
                 a href=(ruta(grupo, !solo_activos)) data-replace role="switch"
                     aria-checked=(solo_activos) aria-label="Solo activos"
-                    class="ios-card mb-4 flex min-h-11 items-center justify-between gap-3 px-4 py-2.5 sm:mb-6" {
+                    class="group ios-card mb-4 flex min-h-11 items-center justify-between gap-3 px-4 py-2.5 sm:mb-6" {
                     span class="text-[15px] font-medium text-gray-900" { "Solo activos" }
-                    span class=(format!("relative inline-flex h-[31px] w-[51px] shrink-0 rounded-full transition-colors duration-200 {}", if solo_activos { "bg-ios-green" } else { "bg-gray-300" })) {
-                        span class=(format!("absolute top-[2px] left-[2px] h-[27px] w-[27px] rounded-full bg-white shadow-md transition-transform duration-200 {}", if solo_activos { "translate-x-5" } else { "translate-x-0" })) {}
+                    // Drawn from aria-checked, so app.js can flip it on tap before the page arrives.
+                    span class="relative inline-flex h-[31px] w-[51px] shrink-0 rounded-full bg-gray-300 transition-colors duration-200 group-aria-checked:bg-ios-green" {
+                        span class="absolute top-[2px] left-[2px] h-[27px] w-[27px] translate-x-0 rounded-full bg-white shadow-md transition-transform duration-200 group-aria-checked:translate-x-5" {}
                     }
                 }
                 div class="ios-card" {

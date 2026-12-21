@@ -231,6 +231,18 @@
       .catch((error) => console.error(error));
   }
 
+  // Short vibration as touch feedback (Android; elsewhere it does nothing).
+  const haptic = (ms = 10) => {
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) { /* unsupported */ }
+  };
+
+  // Switches (`<a role="switch">`) flip at once; their look follows aria-checked.
+  function markSwitch(link) {
+    if (link.getAttribute('role') !== 'switch') return;
+    link.setAttribute('aria-checked', String(link.getAttribute('aria-checked') !== 'true'));
+    haptic();
+  }
+
   // Tabs answer at once: the tapped one turns active before the page arrives.
   function markTab(link) {
     const tabs = link.closest('[data-tabs]');
@@ -250,6 +262,7 @@
     if (!routable(link)) return;
     event.preventDefault();
     markTab(link);
+    markSwitch(link);
     // Links with data-replace swap the current history entry (e.g. "Editar"),
     // so going back does not step through every intermediate state.
     navigate(new URL(link.href, location.href), link.hasAttribute('data-replace') ? 'replace' : 'push');
@@ -279,6 +292,72 @@
   // iOS only applies :active styles when the page listens to touches.
   document.addEventListener('touchstart', () => {}, { passive: true });
 
+  // Pull to refresh. Chrome's own gesture is turned off in app.css because it
+  // reloads the whole page (white flash); this one refreshes the screen in place.
+  const PULL_START_PX = 10; // ignore tiny moves at the top
+  const PULL_RESISTANCE = 0.5; // the indicator moves half as much as the finger
+  const PULL_THRESHOLD_PX = 70; // indicator distance that triggers the refresh
+  const PULL_MAX_PX = 110;
+  const PULL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>';
+  let pull = null;
+  let refreshing = false;
+
+  document.addEventListener('touchstart', (event) => {
+    if (refreshing || event.touches.length !== 1 || window.scrollY > 0) return;
+    const touch = event.touches[0];
+    pull = { x: touch.clientX, y: touch.clientY, el: null, ready: false };
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (event) => {
+    if (!pull) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - pull.x;
+    const dy = touch.clientY - pull.y;
+    if (!pull.el) {
+      // Horizontal swipes (tab strips, the weekly table) and upward scrolls
+      // are not pulls.
+      if (dy < -PULL_START_PX || Math.abs(dx) > Math.abs(dy) + PULL_START_PX || window.scrollY > 0) {
+        pull = null;
+        return;
+      }
+      if (dy < PULL_START_PX) return;
+      pull.el = document.createElement('div');
+      pull.el.className = 'ptr';
+      pull.el.setAttribute('aria-hidden', 'true');
+      pull.el.innerHTML = PULL_ICON;
+      document.documentElement.appendChild(pull.el);
+    }
+    const distance = Math.min(Math.max(0, dy - PULL_START_PX) * PULL_RESISTANCE, PULL_MAX_PX);
+    const ready = distance >= PULL_THRESHOLD_PX;
+    if (ready && !pull.ready) haptic();
+    pull.ready = ready;
+    pull.el.classList.toggle('ptr-ready', ready);
+    pull.el.style.transform = `translateY(${distance}px) rotate(${distance * 3}deg)`;
+    pull.el.style.opacity = String(Math.min(1, distance / PULL_THRESHOLD_PX));
+  }, { passive: true });
+
+  const endPull = async (event) => {
+    const current = pull;
+    pull = null;
+    if (!current || !current.el) return;
+    if (!current.ready || event.type === 'touchcancel') {
+      current.el.remove();
+      return;
+    }
+    refreshing = true;
+    current.el.style.transform = `translateY(${PULL_THRESHOLD_PX}px)`;
+    current.el.style.opacity = '1';
+    current.el.classList.add('ptr-loading');
+    prefetched.delete(location.href); // always fresh data
+    try {
+      await navigate(new URL(location.href), 'replace');
+    } finally {
+      current.el.remove();
+      refreshing = false;
+    }
+  };
+  document.addEventListener('touchend', endPull, { passive: true });
+  document.addEventListener('touchcancel', endPull, { passive: true });
 
   window.addEventListener('popstate', () => {
     if (!state()) {
@@ -316,6 +395,7 @@
     form.querySelectorAll('button[type="submit"]').forEach((button) => {
       button.disabled = true;
       button.classList.add('opacity-60');
+      button.setAttribute('aria-busy', 'true'); // spinner (app.css)
     });
 
     let response;
@@ -350,6 +430,7 @@
     }
 
     const target = new URL(response.url);
+    haptic(15); // saved
     const here = withoutOk(location.href);
     const from = state() && state().from;
     const previous = from ? withoutOk(from) : null;
@@ -520,6 +601,7 @@
       const input = button.closest('[data-product]').querySelector('[data-qty]');
       const next = (parseInt(input.value, 10) || 0) + Number(button.dataset.step);
       input.value = Math.min(Number(input.max) || 999, Math.max(0, next));
+      haptic();
       render();
     });
     editor.addEventListener('input', render);

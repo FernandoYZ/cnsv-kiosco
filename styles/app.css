@@ -185,6 +185,50 @@
     opacity: 0.55;
   }
 
+  /* Submit button while its form is being saved. */
+  button[aria-busy="true"]::after {
+    content: "";
+    width: 1.1em;
+    height: 1.1em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 9999px;
+    animation: kiosco-spin 0.7s linear infinite;
+  }
+
+  /* Pull-to-refresh indicator (app.js), replaces Chrome's full reload. */
+  .ptr {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 8px);
+    left: 50%;
+    z-index: 200;
+    display: flex;
+    width: 40px;
+    height: 40px;
+    margin-left: -20px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: white;
+    color: var(--color-ios-blue);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+    pointer-events: none;
+    view-transition-name: ptr;
+  }
+
+  .ptr svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .ptr-ready svg {
+    color: var(--color-ios-blue-dark);
+  }
+
+  .ptr-loading svg {
+    animation: kiosco-spin 0.7s linear infinite;
+  }
+
   /* Thin progress bar shown by app.js while a slow screen loads. */
   .nav-progress {
     position: fixed;
@@ -211,6 +255,13 @@
   }
 }
 
+/* Chrome's own pull-to-refresh reloads the whole page (white flash); app.js
+   draws its own, which refreshes in place. */
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
 /* No double-tap zoom delay on controls. */
 a,
 button,
@@ -232,5 +283,11 @@ summary {
 @media (prefers-reduced-motion: reduce) {
   @view-transition {
     navigation: none;
+  }
+}
+
+@keyframes kiosco-spin {
+  to {
+    transform: rotate(360deg);
   }
 }

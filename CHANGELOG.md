@@ -6,10 +6,16 @@ La sección de cada versión se publica tal cual como notas de la Release en Git
 
 ## [Sin publicar]
 
+### Agregado
+
+- **Deslizar hacia abajo para actualizar.** En la parte superior de cualquier pantalla, al arrastrar hacia abajo aparece un ícono que gira y la pantalla se actualiza en su lugar, sin quedar en blanco.
+- **Vibración al tocar.** En Android, un toque corto confirma los botones + y −, el interruptor «Solo activos», el gesto de actualizar y cada guardado.
+
 ### Cambiado
 
 - **Pantallas que cambian sin parpadeo.** Al tocar un enlace solo se reemplaza el contenido, con un fundido corto: ya no se recarga la página entera ni se ve la pantalla en blanco. La página se empieza a pedir apenas el dedo toca el enlace, y si tarda aparece una barra fina arriba. Atrás y Adelante vuelven a la misma posición de la pantalla.
 - **Pestañas de grados al instante.** En la tabla semanal y en Cobranza, la pestaña tocada se marca de inmediato, la tira de grados no vuelve al inicio y el grado elegido siempre queda a la vista.
+- **«Solo activos» y «Guardar» responden al toque.** El interruptor cambia en cuanto lo tocas, y el botón Guardar muestra un indicador mientras se guarda.
 
 ## [1.0.12] - 2026-12-14
 
