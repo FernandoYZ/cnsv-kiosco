@@ -109,6 +109,15 @@ pub fn registrar(
     Ok(())
 }
 
+/// Whether anything (any student or teacher) was consumed on `fecha`.
+pub fn hay_consumos_en(c: &Connection, fecha: NaiveDate) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM consumos WHERE fecha_consumo = ?1)",
+        params![fecha],
+        |fila| fila.get(0),
+    )
+}
+
 /// ActualizarConsumo step 2c.
 pub fn actualizar(
     c: &Connection,

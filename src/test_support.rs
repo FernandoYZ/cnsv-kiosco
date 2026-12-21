@@ -132,6 +132,7 @@ pub fn estado_con(db: tokio_rusqlite::Connection) -> AppState {
         envios_pago: EnviosRecientes::default(),
         envios_consumo: EnviosRecientes::default(),
         auth: Auth::new(false),
+        hoy: crate::fechas::hoy,
     }
 }
 

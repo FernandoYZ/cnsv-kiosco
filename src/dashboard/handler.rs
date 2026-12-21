@@ -8,13 +8,15 @@ use tokio_rusqlite::rusqlite;
 
 use super::repository::{self, LineaSemana};
 use crate::{
+    consumos,
     error::AppError,
     estudiantes::{self, Estudiante, GRADOS, Grupo},
     fechas, rutas,
     state::AppState,
     templates::{
         components::{
-            Icono, a_favor, bottom_nav, es_cero, icono, mensaje_flash, monto, saldo, soles,
+            Icono, a_favor, bottom_nav, es_cero, icono, mensaje_flash, monto,
+            recordatorio_registro, saldo, soles,
         },
         layout,
     },
@@ -60,7 +62,8 @@ pub async fn index(
     let domingo = fechas::sumar_dias(lunes, 6);
     let grupo = Grupo::desde(filtro.grado.as_deref()).unwrap_or(Grupo::Grado(GRADOS[0].id));
 
-    let (estudiantes, deudas, pagos, lineas) = state
+    let hoy = (state.hoy)();
+    let (estudiantes, deudas, pagos, lineas, hay_consumos_hoy) = state
         .db
         .call(move |c| {
             Ok::<_, rusqlite::Error>((
@@ -68,6 +71,7 @@ pub async fn index(
                 repository::deudas_anteriores(c, grupo, lunes)?,
                 repository::pagos_entre(c, grupo, lunes, domingo)?,
                 repository::lineas_semana(c, grupo, lunes, domingo)?,
+                consumos::repository::hay_consumos_en(c, hoy)?,
             ))
         })
         .await?;
@@ -98,6 +102,8 @@ pub async fn index(
         &dias,
         &filas,
         mensaje_flash(filtro.ok.as_deref()),
+        consumos::service::recordar_registro(hoy, hay_consumos_hoy)
+            .then(|| recordatorio_registro(Some("/registro"))),
     ))
 }
 
@@ -200,6 +206,7 @@ fn vista(
     dias: &[NaiveDate],
     filas: &[Fila],
     flash: Option<&str>,
+    aviso: Option<Markup>,
 ) -> Markup {
     let columnas = dias.len() + 5;
 
@@ -210,6 +217,7 @@ fn vista(
             (bottom_nav())
             main class="mx-auto min-h-screen max-w-full bg-gray-50 p-4 pt-0 pb-32 sm:p-6 sm:pt-0" {
                 (cabecera(lunes, grupo))
+                @if let Some(aviso) = aviso { (aviso) }
 
                 div class="sticky top-0 z-20 mb-4 rounded-xl border border-gray-200 bg-white" {
                     nav class="no-scrollbar -mb-px flex space-x-2 overflow-x-auto" aria-label="Grados" data-tabs data-keep-scroll="grados" {

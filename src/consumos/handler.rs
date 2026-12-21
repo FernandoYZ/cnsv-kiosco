@@ -26,7 +26,8 @@ use crate::{
     state::AppState,
     templates::{
         components::{
-            Icono, avatar, estado_vacio, icono, ios_nav, mensaje_flash, monto, selector_dia,
+            Icono, avatar, estado_vacio, icono, ios_nav, mensaje_flash, monto,
+            recordatorio_registro, selector_dia,
         },
         layout,
     },
@@ -78,7 +79,16 @@ fn url_volver(sector: Option<Sector>, grado: Option<Grupo>, fecha: NaiveDate) ->
 
 /// `/registro`: choose the work area.
 /// `/registro`: home of users without edit permission, so they get no Inicio link.
-pub async fn inicio(Extension(sesion): Extension<Sesion>) -> Markup {
+pub async fn inicio(
+    State(state): State<AppState>,
+    Extension(sesion): Extension<Sesion>,
+) -> Result<Markup, AppError> {
+    let hoy = (state.hoy)();
+    let hay_consumos = state
+        .db
+        .call(move |c| repository::hay_consumos_en(c, hoy))
+        .await?;
+    let recordar = service::recordar_registro(hoy, hay_consumos);
     let marca = if sesion.puede_editar {
         "/"
     } else {
@@ -103,7 +113,7 @@ pub async fn inicio(Extension(sesion): Extension<Sesion>) -> Markup {
             }
         }
     };
-    layout::page(
+    Ok(layout::page(
         "Registro de Consumos",
         None,
         html! {
@@ -130,6 +140,7 @@ pub async fn inicio(Extension(sesion): Extension<Sesion>) -> Markup {
                     h1 class="text-[34px] leading-tight font-extrabold tracking-tight text-gray-900" { "Registro de Consumos" }
                     p class="mt-2 text-[19px] font-medium text-ios-gray" { "Selecciona el área de trabajo para hoy" }
                 }
+                @if recordar { (recordatorio_registro(None)) }
                 div class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3" {
                     (tarjeta("/registro/menor", Icono::Estudiantes, "bg-indigo-50 text-indigo-600 group-active:bg-indigo-600 group-active:text-white", "Sector Menor", html! { "Primaria y Bajos" br; "Secundaria" }, true))
                     (tarjeta("/registro/mayor", Icono::Estudiantes, "bg-blue-50 text-blue-600 group-active:bg-blue-600 group-active:text-white", "Sector Mayor", html! { "3ro a 5to de" br; "Secundaria" }, true))
@@ -138,7 +149,7 @@ pub async fn inicio(Extension(sesion): Extension<Sesion>) -> Markup {
                 }
             }
         },
-    )
+    ))
 }
 
 /// `/registro/{sector}`: searchable student list for one day.

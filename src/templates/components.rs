@@ -199,6 +199,28 @@ pub fn avatar(texto: &str, activo: bool) -> Markup {
     }
 }
 
+/// Reminder to record today's consumption (see `consumos::service::recordar_registro`).
+/// `enlace` adds a button to the registration screen; `None` on that screen itself.
+pub fn recordatorio_registro(enlace: Option<&str>) -> Markup {
+    html! {
+        aside data-recordatorio-registro
+            class="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-3xl border border-amber-200 bg-amber-50 px-5 py-4 print:hidden" {
+            div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-600" {
+                (icono(Icono::Alerta, "h-6 w-6"))
+            }
+            div class="min-w-48 flex-1" {
+                p class="text-[15px] font-bold text-gray-900" { "Aún no hay consumos registrados hoy" }
+                p class="text-[13px] font-medium text-amber-800" { "Registra lo que consumieron los estudiantes." }
+            }
+            @if let Some(href) = enlace {
+                a href=(href) class="w-full shrink-0 rounded-xl bg-amber-500 px-4 py-2.5 text-center text-[13px] font-bold text-white shadow-sm transition-transform active:scale-95 sm:w-auto" {
+                    "Registrar ahora"
+                }
+            }
+        }
+    }
+}
+
 /// Mobile floating bottom navigation (hidden from `sm` up).
 pub fn bottom_nav() -> Markup {
     let item = |href: &str, ico: Icono, etiqueta: &str| {

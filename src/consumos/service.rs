@@ -1,11 +1,17 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate, Weekday};
 use tokio_rusqlite::rusqlite::{self, Connection, TransactionBehavior};
 
 use super::repository;
 use crate::forms::CANTIDAD_MAXIMA;
 use crate::{estudiantes, productos};
+
+/// Whether the home pages remind to record today's consumption: Monday to
+/// Saturday (school days) while nothing was recorded for `hoy` yet.
+pub fn recordar_registro(hoy: NaiveDate, hay_consumos: bool) -> bool {
+    hoy.weekday() != Weekday::Sun && !hay_consumos
+}
 
 /// Saves what one student consumed on one day, in a single transaction.
 ///
@@ -108,7 +114,9 @@ mod tests {
 
     use std::collections::HashMap;
 
-    use super::guardar_dia;
+    use rstest::rstest;
+
+    use super::{guardar_dia, recordar_registro};
     use crate::test_support::{conexion, conexion_heredada};
 
     fn dia() -> NaiveDate {
@@ -295,5 +303,25 @@ mod tests {
             Some(0)
         );
         assert_eq!(celda(&c, 1, 3), vec![(3, 1.75, 5.25)]);
+    }
+
+    #[rstest]
+    #[case::lunes(21)]
+    #[case::martes(22)]
+    #[case::miercoles(23)]
+    #[case::jueves(24)]
+    #[case::viernes(25)]
+    #[case::sabado(26)]
+    fn de_lunes_a_sabado_sin_consumos_se_recuerda_registrar(#[case] dia: u32) {
+        let hoy = NaiveDate::from_ymd_opt(2026, 12, dia).unwrap();
+        assert!(recordar_registro(hoy, false), "{hoy}");
+        assert!(!recordar_registro(hoy, true), "{hoy} with consumption");
+    }
+
+    #[test]
+    fn el_domingo_nunca_se_recuerda_registrar() {
+        let domingo = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        assert!(!recordar_registro(domingo, false));
+        assert!(!recordar_registro(domingo, true));
     }
 }

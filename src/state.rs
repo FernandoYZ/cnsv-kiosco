@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use tokio_rusqlite::Connection;
 
 use crate::{auth::Auth, pagos::envios::EnviosRecientes};
@@ -12,4 +13,6 @@ pub struct AppState {
     /// idempotent, so a resubmitted form must not be applied twice.
     pub envios_consumo: EnviosRecientes,
     pub auth: Auth,
+    /// Today's date: `fechas::hoy` in production, a fixed day in tests.
+    pub hoy: fn() -> NaiveDate,
 }

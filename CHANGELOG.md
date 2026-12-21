@@ -9,6 +9,7 @@ La sección de cada versión se publica tal cual como notas de la Release en Git
 ### Agregado
 
 - **Deslizar hacia abajo para actualizar.** En la parte superior de cualquier pantalla, al arrastrar hacia abajo aparece un ícono que gira y la pantalla se actualiza en su lugar, sin quedar en blanco.
+- **Recordatorio para registrar los consumos.** De lunes a sábado, mientras no haya ningún consumo registrado ese día, Inicio y Registro muestran un aviso. En Inicio trae el botón «Registrar ahora». Desaparece en cuanto se registra el primer consumo del día.
 - **Vibración al tocar.** En Android, un toque corto confirma los botones + y −, el interruptor «Solo activos», el gesto de actualizar y cada guardado.
 
 ### Cambiado

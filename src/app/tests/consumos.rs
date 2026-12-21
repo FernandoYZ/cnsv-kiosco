@@ -1,5 +1,7 @@
 //! Consumption registration.
 
+use chrono::NaiveDate;
+
 use super::*;
 
 #[tokio::test]
@@ -401,4 +403,93 @@ async fn un_consumo_con_fecha_futura_se_rechaza_y_el_de_hoy_se_acepta() {
         assert_eq!(respuesta.status(), esperado, "{fecha}");
     }
     assert_eq!(cantidad_de(&estado, 1).await, 1);
+}
+
+/// Monday to Saturday, while today has no consumption yet, the home pages
+/// remind to record it. Sundays are not school days.
+const LUNES: fn() -> NaiveDate = || NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+const SABADO: fn() -> NaiveDate = || NaiveDate::from_ymd_opt(2026, 12, 26).unwrap();
+const DOMINGO: fn() -> NaiveDate = || NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+
+async fn estado_el(hoy: fn() -> NaiveDate) -> AppState {
+    let mut estado = estado().await;
+    estado.hoy = hoy;
+    estado
+}
+
+/// The reminder's markup, from its marker to the end of its `<aside>`.
+fn recordatorio(html: &str) -> Option<&str> {
+    let desde = &html[html.find("data-recordatorio-registro")?..];
+    Some(&desde[..desde.find("</aside>").expect("end of reminder")])
+}
+
+#[tokio::test]
+async fn sin_consumos_de_hoy_inicio_recuerda_registrarlos_con_enlace_al_registro() {
+    for hoy in [LUNES, SABADO] {
+        let estado = estado_el(hoy).await;
+        let s = editor(&estado);
+        let html = texto(enviar(&router(estado), get(&s, "/")).await).await;
+        let aviso = recordatorio(&html).unwrap_or_else(|| panic!("reminder on {}", hoy()));
+        assert!(
+            aviso.contains("Aún no hay consumos registrados hoy"),
+            "{aviso}"
+        );
+        assert!(aviso.contains(r#"href="/registro""#), "{aviso}");
+    }
+}
+
+#[tokio::test]
+async fn sin_consumos_de_hoy_el_registro_lo_recuerda_a_la_cajera_sin_enlace_a_si_mismo() {
+    let estado = estado_el(LUNES).await;
+    let cajera = cookies(&estado, false);
+    let html = texto(enviar(&router(estado), get(&cajera, "/registro")).await).await;
+    let aviso = recordatorio(&html).expect("reminder on /registro");
+    assert!(
+        aviso.contains("Aún no hay consumos registrados hoy"),
+        "{aviso}"
+    );
+    assert!(!aviso.contains("href="), "{aviso}");
+}
+
+#[tokio::test]
+async fn el_domingo_no_hay_recordatorio() {
+    let estado = estado_el(DOMINGO).await;
+    let s = editor(&estado);
+    let cajera = cookies(&estado, false);
+    let app = router(estado);
+    for (sesion, ruta) in [(&s, "/"), (&cajera, "/registro")] {
+        let html = texto(enviar(&app, get(sesion, ruta)).await).await;
+        assert_eq!(recordatorio(&html), None, "{ruta}");
+    }
+}
+
+#[tokio::test]
+async fn con_un_consumo_de_hoy_no_hay_recordatorio() {
+    let estado = estado_el(LUNES).await;
+    estado
+        .db
+        .call(|c| crate::consumos::repository::registrar(c, 1, 1, 1, 1.5, LUNES()))
+        .await
+        .unwrap();
+    let s = editor(&estado);
+    let cajera = cookies(&estado, false);
+    let app = router(estado);
+    for (sesion, ruta) in [(&s, "/"), (&cajera, "/registro")] {
+        let html = texto(enviar(&app, get(sesion, ruta)).await).await;
+        assert_eq!(recordatorio(&html), None, "{ruta}");
+    }
+}
+
+#[tokio::test]
+async fn un_consumo_de_otro_dia_no_apaga_el_recordatorio() {
+    let estado = estado_el(LUNES).await;
+    let ayer = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
+    estado
+        .db
+        .call(move |c| crate::consumos::repository::registrar(c, 1, 1, 1, 1.5, ayer))
+        .await
+        .unwrap();
+    let s = editor(&estado);
+    let html = texto(enviar(&router(estado), get(&s, "/")).await).await;
+    assert!(recordatorio(&html).is_some());
 }

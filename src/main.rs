@@ -55,6 +55,7 @@ async fn run() -> Result<(), StartupError> {
         envios_pago: Default::default(),
         envios_consumo: Default::default(),
         auth: Auth::new(config.auth.cookie_segura),
+        hoy: fechas::hoy,
     };
 
     let listener = TcpListener::bind(config.server.address).await?;
