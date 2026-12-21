@@ -3,16 +3,27 @@ use std::ops::RangeInclusive;
 pub mod handler;
 pub mod repository;
 
+/// A buyer: a row of `estudiantes`, which holds students and teachers.
 #[derive(Debug, Clone)]
 pub struct Estudiante {
     pub id: i64,
     pub nombres: String,
     pub apellidos: String,
-    pub id_grado: Option<i64>,
     pub esta_activo: bool,
-    pub nombre_grado: Option<String>,
-    /// Teachers (`tipo = 'profesor'`) buy on credit like students but have no grade.
-    pub es_profesor: bool,
+    pub tipo: Tipo,
+}
+
+/// Student or teacher (column `tipo`). Only a student carries a grade, so a
+/// teacher with a grade cannot be represented.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tipo {
+    /// Rows saved before grades were required may lack one (shown as "Sin grado").
+    Estudiante {
+        id_grado: Option<i64>,
+        nombre_grado: Option<String>,
+    },
+    /// Teachers buy on credit like students but have no grade.
+    Profesor,
 }
 
 impl Estudiante {
@@ -20,22 +31,24 @@ impl Estudiante {
         format!("{}, {}", self.apellidos, self.nombres)
     }
 
+    pub fn es_profesor(&self) -> bool {
+        self.tipo == Tipo::Profesor
+    }
+
     pub fn grado(&self) -> &str {
-        if self.es_profesor {
-            "Profesor"
-        } else {
-            self.nombre_grado.as_deref().unwrap_or("Sin grado")
+        match &self.tipo {
+            Tipo::Profesor => "Profesor",
+            Tipo::Estudiante { nombre_grado, .. } => nombre_grado.as_deref().unwrap_or("Sin grado"),
         }
     }
 
     /// Tab or list this person belongs to (`None` for a student without a known grade).
     pub fn grupo(&self) -> Option<Grupo> {
-        if self.es_profesor {
-            Some(Grupo::Profesores)
-        } else {
-            self.id_grado
-                .filter(|id| grado_valido(*id))
-                .map(Grupo::Grado)
+        match self.tipo {
+            Tipo::Profesor => Some(Grupo::Profesores),
+            Tipo::Estudiante { id_grado, .. } => {
+                id_grado.filter(|id| grado_valido(*id)).map(Grupo::Grado)
+            }
         }
     }
 }
@@ -223,5 +236,52 @@ impl Sector {
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Estudiante, Grupo, Tipo};
+
+    fn persona(tipo: Tipo) -> Estudiante {
+        Estudiante {
+            id: 1,
+            nombres: "Ana".to_owned(),
+            apellidos: "Alva".to_owned(),
+            esta_activo: true,
+            tipo,
+        }
+    }
+
+    fn estudiante(id_grado: Option<i64>, nombre_grado: Option<&str>) -> Estudiante {
+        persona(Tipo::Estudiante {
+            id_grado,
+            nombre_grado: nombre_grado.map(str::to_owned),
+        })
+    }
+
+    #[test]
+    fn un_profesor_se_muestra_como_profesor_y_va_con_los_profesores() {
+        let p = persona(Tipo::Profesor);
+        assert_eq!(p.grado(), "Profesor");
+        assert_eq!(p.grupo(), Some(Grupo::Profesores));
+        assert!(p.es_profesor());
+    }
+
+    #[test]
+    fn un_estudiante_muestra_su_grado_y_va_con_su_grado() {
+        let e = estudiante(Some(3), Some("1ro Secundaria"));
+        assert_eq!(e.grado(), "1ro Secundaria");
+        assert_eq!(e.grupo(), Some(Grupo::Grado(3)));
+        assert!(!e.es_profesor());
+    }
+
+    #[test]
+    fn un_estudiante_sin_grado_conocido_no_pertenece_a_ningun_grado() {
+        let sin_grado = estudiante(None, None);
+        assert_eq!(sin_grado.grado(), "Sin grado");
+        assert_eq!(sin_grado.grupo(), None);
+        let grado_inexistente = estudiante(Some(99), None);
+        assert_eq!(grado_inexistente.grupo(), None);
     }
 }

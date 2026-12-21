@@ -450,7 +450,7 @@ fn vista_comprobante(
                             span class="text-right font-bold text-gray-900" { (nombre) }
                         }
                         div class="flex justify-between gap-4" {
-                            span class="text-[10px] font-medium text-gray-600 uppercase" { (if semana.estudiante.es_profesor { "Tipo:" } else { "Grado:" }) }
+                            span class="text-[10px] font-medium text-gray-600 uppercase" { (if semana.estudiante.es_profesor() { "Tipo:" } else { "Grado:" }) }
                             span class="font-medium text-gray-800" { (semana.estudiante.grado()) }
                         }
                         div class="flex justify-between gap-4" {

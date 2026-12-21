@@ -24,7 +24,7 @@ pub struct Filtro {
 /// Message shared with a family (WhatsApp, SMS…) from the collections list;
 /// a teacher gets it directly.
 fn mensaje(s: &Saldo) -> String {
-    if s.estudiante.es_profesor {
+    if s.estudiante.es_profesor() {
         return format!(
             "Hola, {} {}, le saludamos del Kiosco del Valle. Tiene un saldo pendiente de S/ {}. ¡Gracias por su preferencia!",
             s.estudiante.nombres,

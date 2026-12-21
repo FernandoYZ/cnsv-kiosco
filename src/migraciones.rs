@@ -36,6 +36,11 @@ pub const MIGRACIONES: &[Migracion] = &[
         sql: include_str!("../migrations/002_profesores.sql"),
         propia_transaccion: false,
     },
+    Migracion {
+        version: 3,
+        sql: include_str!("../migrations/003_tipo_y_grado.sql"),
+        propia_transaccion: false,
+    },
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -143,12 +148,12 @@ fn respaldar(c: &Connection, directorio: &Path, version: u32) -> Result<PathBuf,
 mod tests {
     use std::fs;
 
-    use tokio_rusqlite::rusqlite::Connection;
+    use tokio_rusqlite::rusqlite::{self, Connection};
 
     use super::{MIGRACIONES, aplicar_pendientes, migrar, pendientes, version};
-    use crate::test_support::conexion_heredada;
+    use crate::test_support::{conexion, conexion_heredada};
 
-    const ULTIMA: u32 = 2;
+    const ULTIMA: u32 = 3;
 
     fn carpeta(nombre: &str) -> std::path::PathBuf {
         let ruta =
@@ -182,7 +187,10 @@ mod tests {
     fn una_base_heredada_recibe_todas_las_migraciones_en_orden() {
         let mut c = conexion_heredada();
         assert_eq!(version(&c).unwrap(), 0);
-        assert_eq!(aplicar_pendientes(&mut c).unwrap(), vec![1, 2]);
+        assert_eq!(
+            aplicar_pendientes(&mut c).unwrap(),
+            (1..=ULTIMA).collect::<Vec<_>>()
+        );
         assert_eq!(user_version(&c), ULTIMA);
         assert!(columnas(&c, "estudiantes").contains(&"tipo".to_owned()));
     }
@@ -195,7 +203,10 @@ mod tests {
             .unwrap();
         assert_eq!(user_version(&c), 0);
         assert_eq!(version(&c).unwrap(), 1);
-        assert_eq!(aplicar_pendientes(&mut c).unwrap(), vec![2]);
+        assert_eq!(
+            aplicar_pendientes(&mut c).unwrap(),
+            (2..=ULTIMA).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -223,7 +234,10 @@ mod tests {
     fn antes_de_migrar_se_copia_la_base_sin_migrar() {
         let dir = carpeta("respaldo");
         let mut c = conexion_heredada();
-        assert_eq!(migrar(&mut c, &dir).unwrap(), vec![1, 2]);
+        assert_eq!(
+            migrar(&mut c, &dir).unwrap(),
+            (1..=ULTIMA).collect::<Vec<_>>()
+        );
 
         let copia = Connection::open(dir.join("pre-migracion-001.db")).unwrap();
         assert_eq!(user_version(&copia), 0);
@@ -280,6 +294,74 @@ mod tests {
                 [],
             )
             .is_err()
+        );
+    }
+
+    fn inserta(c: &Connection, tipo: &str, id_grado: Option<i64>) -> rusqlite::Result<usize> {
+        c.execute(
+            "INSERT INTO estudiantes (nombres, apellidos, id_grado, tipo) VALUES ('N', 'A', ?1, ?2)",
+            rusqlite::params![id_grado, tipo],
+        )
+    }
+
+    fn rechazo(resultado: rusqlite::Result<usize>) -> String {
+        resultado
+            .expect_err("the triggers must reject it")
+            .to_string()
+    }
+
+    #[test]
+    fn un_profesor_con_grado_se_rechaza() {
+        let c = conexion();
+        assert!(rechazo(inserta(&c, "profesor", Some(3))).contains("a teacher has no grade"));
+        assert_eq!(inserta(&c, "profesor", None).unwrap(), 1);
+    }
+
+    #[test]
+    fn un_estudiante_sin_grado_se_rechaza() {
+        let c = conexion();
+        assert!(rechazo(inserta(&c, "estudiante", None)).contains("a student needs a grade"));
+        assert_eq!(inserta(&c, "estudiante", Some(3)).unwrap(), 1);
+    }
+
+    #[test]
+    fn cambiar_tipo_o_grado_a_una_combinacion_invalida_se_rechaza() {
+        let c = conexion();
+        // Seed: student 1 in grade 3.
+        let a_profesor = c.execute(
+            "UPDATE estudiantes SET tipo = 'profesor' WHERE id_estudiante = 1",
+            [],
+        );
+        assert!(rechazo(a_profesor).contains("a teacher has no grade"));
+        let sin_grado = c.execute(
+            "UPDATE estudiantes SET id_grado = NULL WHERE id_estudiante = 1",
+            [],
+        );
+        assert!(rechazo(sin_grado).contains("a student needs a grade"));
+        let valido = c.execute(
+            "UPDATE estudiantes SET tipo = 'profesor', id_grado = NULL WHERE id_estudiante = 1",
+            [],
+        );
+        assert_eq!(valido.unwrap(), 1);
+    }
+
+    #[test]
+    fn una_fila_vieja_sin_grado_se_puede_seguir_editando() {
+        let mut c = conexion_heredada();
+        c.execute(
+            "INSERT INTO estudiantes (id_estudiante, nombres, apellidos, id_grado, esta_activo) VALUES (50, 'Vieja', 'Fila', NULL, 1)",
+            [],
+        )
+        .unwrap();
+        aplicar_pendientes(&mut c).unwrap();
+        let editar = c.execute(
+            "UPDATE estudiantes SET esta_activo = 0, nombres = 'Otra' WHERE id_estudiante = 50",
+            [],
+        );
+        assert_eq!(
+            editar.unwrap(),
+            1,
+            "columns other than tipo and id_grado stay editable"
         );
     }
 }

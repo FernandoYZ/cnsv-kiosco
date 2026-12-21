@@ -1,11 +1,11 @@
 use tokio_rusqlite::rusqlite::{self, Connection, OptionalExtension, Row, params};
 
-use super::{Estudiante, Grupo, Sector};
+use super::{Estudiante, Grupo, Sector, Tipo};
 
 /// Columns read by `mapear`, in order; other queries may append their own
 /// starting at index `ANCHO`.
 pub const COLUMNAS: &str = "e.id_estudiante, e.nombres, e.apellidos, e.id_grado, e.esta_activo,
-       g.anio_grado || ' ' || g.nivel_grado AS nombre_grado, e.tipo = 'profesor'";
+       g.anio_grado || ' ' || g.nivel_grado AS nombre_grado, e.tipo";
 pub const ANCHO: usize = 7;
 pub const DESDE: &str = "FROM estudiantes e LEFT JOIN grados g ON e.id_grado = g.id_grado";
 
@@ -13,14 +13,29 @@ pub const DESDE: &str = "FROM estudiantes e LEFT JOIN grados g ON e.id_grado = g
 const ORDEN_GRUPO: &str = "e.tipo, g.nivel_grado, g.nombre_grado";
 
 pub fn mapear(row: &Row) -> rusqlite::Result<Estudiante> {
+    let tipo: String = row.get(6)?;
+    let tipo = match tipo.as_str() {
+        // A teacher never carries a grade: one left on an old row is ignored
+        // (migration 003 rejects it on new or changed rows).
+        "profesor" => Tipo::Profesor,
+        "estudiante" => Tipo::Estudiante {
+            id_grado: row.get(3)?,
+            nombre_grado: row.get(5)?,
+        },
+        otro => {
+            return Err(rusqlite::Error::FromSqlConversionFailure(
+                6,
+                rusqlite::types::Type::Text,
+                format!("unknown estudiantes.tipo {otro:?}").into(),
+            ));
+        }
+    };
     Ok(Estudiante {
         id: row.get(0)?,
         nombres: row.get(1)?,
         apellidos: row.get(2)?,
-        id_grado: row.get(3)?,
         esta_activo: row.get(4)?,
-        nombre_grado: row.get(5)?,
-        es_profesor: row.get(6)?,
+        tipo,
     })
 }
 

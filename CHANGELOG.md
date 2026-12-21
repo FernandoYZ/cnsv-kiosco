@@ -4,6 +4,12 @@ Cambios de cada versión, pensados para quien usa el sistema. Formato basado en 
 
 La sección de cada versión se publica tal cual como notas de la Release en GitHub: sin ella, la versión no se despliega.
 
+## [Sin publicar]
+
+### Cambiado
+
+- **Estudiantes y profesores ya no se pueden mezclar.** La base de datos rechaza a un profesor con grado y a un estudiante nuevo sin grado. Los registros que ya existían no cambian, y uno antiguo sin grado se puede seguir editando o desactivando.
+
 ## [1.1.0] - 2026-12-20
 
 ### Agregado
