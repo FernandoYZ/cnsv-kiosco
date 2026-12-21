@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use tokio_rusqlite::rusqlite::{self, Connection, params};
 
-use crate::estudiantes::Sector;
+use crate::estudiantes::{self, Sector};
 
 /// One stored row of a student × product × day cell.
 pub struct FilaCelda {
@@ -26,7 +26,7 @@ pub struct LineaResumen {
     pub id_estudiante: i64,
     pub nombres: String,
     pub apellidos: String,
-    pub nombre_grado: String,
+    pub nombre_grado: &'static str,
     pub nombre_producto: String,
     pub cantidad: i64,
 }
@@ -177,13 +177,11 @@ pub fn resumen_diario(
 ) -> rusqlite::Result<Vec<LineaResumen>> {
     let sql = format!(
         "SELECT e.id_estudiante, e.nombres, e.apellidos,
-                CASE WHEN e.tipo = 'profesor' THEN 'Profesor'
-                     ELSE COALESCE(g.anio_grado || ' ' || g.nivel_grado, 'Sin grado') END AS nombre_grado,
+                e.tipo = 'profesor', e.id_grado,
                 p.nombre AS nombre_producto,
                 c.cantidad
          FROM consumos c
          JOIN estudiantes e ON c.id_estudiante = e.id_estudiante
-         LEFT JOIN grados g ON e.id_grado = g.id_grado
          JOIN productos p   ON c.id_producto = p.id_producto
          WHERE c.fecha_consumo = ?1
            AND {}
@@ -196,9 +194,13 @@ pub fn resumen_diario(
             id_estudiante: r.get(0)?,
             nombres: r.get(1)?,
             apellidos: r.get(2)?,
-            nombre_grado: r.get(3)?,
-            nombre_producto: r.get(4)?,
-            cantidad: r.get(5)?,
+            nombre_grado: if r.get(3)? {
+                "Profesor"
+            } else {
+                estudiantes::nombre_del_grado(r.get(4)?)
+            },
+            nombre_producto: r.get(5)?,
+            cantidad: r.get(6)?,
         })
     })?
     .collect()

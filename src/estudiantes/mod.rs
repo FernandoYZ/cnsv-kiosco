@@ -18,10 +18,7 @@ pub struct Estudiante {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tipo {
     /// Rows saved before grades were required may lack one (shown as "Sin grado").
-    Estudiante {
-        id_grado: Option<i64>,
-        nombre_grado: Option<String>,
-    },
+    Estudiante { id_grado: Option<i64> },
     /// Teachers buy on credit like students but have no grade.
     Profesor,
 }
@@ -35,10 +32,10 @@ impl Estudiante {
         self.tipo == Tipo::Profesor
     }
 
-    pub fn grado(&self) -> &str {
-        match &self.tipo {
+    pub fn grado(&self) -> &'static str {
+        match self.tipo {
             Tipo::Profesor => "Profesor",
-            Tipo::Estudiante { nombre_grado, .. } => nombre_grado.as_deref().unwrap_or("Sin grado"),
+            Tipo::Estudiante { id_grado } => nombre_del_grado(id_grado),
         }
     }
 
@@ -46,7 +43,7 @@ impl Estudiante {
     pub fn grupo(&self) -> Option<Grupo> {
         match self.tipo {
             Tipo::Profesor => Some(Grupo::Profesores),
-            Tipo::Estudiante { id_grado, .. } => {
+            Tipo::Estudiante { id_grado } => {
                 id_grado.filter(|id| grado_valido(*id)).map(Grupo::Grado)
             }
         }
@@ -84,10 +81,7 @@ impl Grupo {
 
     pub fn nombre(self) -> &'static str {
         match self {
-            Grupo::Grado(id) => GRADOS
-                .iter()
-                .find(|g| g.id == id)
-                .map_or("Sin grado", |g| g.nombre),
+            Grupo::Grado(id) => nombre_del_grado(Some(id)),
             Grupo::Profesores => "Profesores",
         }
     }
@@ -118,8 +112,9 @@ pub struct Grado {
     pub nombre: &'static str,
 }
 
-/// Static grade catalog. Mirrors the `grados` table (ids 1–7), as the Go
-/// application does with `ObtenerGradosEstaticos()`.
+/// Grade catalog, in display order: the only source of grade names and order.
+/// The `grados` table keeps the same ids only so `estudiantes.id_grado` has
+/// a foreign key; its name columns are not read (a test checks they agree).
 pub const GRADOS: [Grado; 7] = [
     Grado {
         id: 1,
@@ -150,6 +145,12 @@ pub const GRADOS: [Grado; 7] = [
         nombre: "5to Secundaria",
     },
 ];
+
+/// Display name of a grade id; "Sin grado" when missing or unknown.
+pub fn nombre_del_grado(id: Option<i64>) -> &'static str {
+    id.and_then(|id| GRADOS.iter().find(|g| g.id == id))
+        .map_or("Sin grado", |g| g.nombre)
+}
 
 fn grado_valido(id: i64) -> bool {
     GRADOS.iter().any(|g| g.id == id)
@@ -253,11 +254,8 @@ mod tests {
         }
     }
 
-    fn estudiante(id_grado: Option<i64>, nombre_grado: Option<&str>) -> Estudiante {
-        persona(Tipo::Estudiante {
-            id_grado,
-            nombre_grado: nombre_grado.map(str::to_owned),
-        })
+    fn estudiante(id_grado: Option<i64>) -> Estudiante {
+        persona(Tipo::Estudiante { id_grado })
     }
 
     #[test]
@@ -270,7 +268,7 @@ mod tests {
 
     #[test]
     fn un_estudiante_muestra_su_grado_y_va_con_su_grado() {
-        let e = estudiante(Some(3), Some("1ro Secundaria"));
+        let e = estudiante(Some(3));
         assert_eq!(e.grado(), "1ro Secundaria");
         assert_eq!(e.grupo(), Some(Grupo::Grado(3)));
         assert!(!e.es_profesor());
@@ -278,10 +276,10 @@ mod tests {
 
     #[test]
     fn un_estudiante_sin_grado_conocido_no_pertenece_a_ningun_grado() {
-        let sin_grado = estudiante(None, None);
+        let sin_grado = estudiante(None);
         assert_eq!(sin_grado.grado(), "Sin grado");
         assert_eq!(sin_grado.grupo(), None);
-        let grado_inexistente = estudiante(Some(99), None);
+        let grado_inexistente = estudiante(Some(99));
         assert_eq!(grado_inexistente.grupo(), None);
     }
 }

@@ -4,27 +4,26 @@ use super::{Estudiante, Grupo, Sector, Tipo};
 
 /// Columns read by `mapear`, in order; other queries may append their own
 /// starting at index `ANCHO`.
-pub const COLUMNAS: &str = "e.id_estudiante, e.nombres, e.apellidos, e.id_grado, e.esta_activo,
-       g.anio_grado || ' ' || g.nivel_grado AS nombre_grado, e.tipo";
-pub const ANCHO: usize = 7;
-pub const DESDE: &str = "FROM estudiantes e LEFT JOIN grados g ON e.id_grado = g.id_grado";
+pub const COLUMNAS: &str =
+    "e.id_estudiante, e.nombres, e.apellidos, e.id_grado, e.esta_activo, e.tipo";
+pub const ANCHO: usize = 6;
+pub const DESDE: &str = "FROM estudiantes e";
 
-/// Teachers sort after every grade.
-const ORDEN_GRUPO: &str = "e.tipo, g.nivel_grado, g.nombre_grado";
+/// Grades in catalog order (`GRADOS` ids are ascending), teachers after every grade.
+const ORDEN_GRUPO: &str = "e.tipo, e.id_grado";
 
 pub fn mapear(row: &Row) -> rusqlite::Result<Estudiante> {
-    let tipo: String = row.get(6)?;
+    let tipo: String = row.get(5)?;
     let tipo = match tipo.as_str() {
         // A teacher never carries a grade: one left on an old row is ignored
         // (migration 003 rejects it on new or changed rows).
         "profesor" => Tipo::Profesor,
         "estudiante" => Tipo::Estudiante {
             id_grado: row.get(3)?,
-            nombre_grado: row.get(5)?,
         },
         otro => {
             return Err(rusqlite::Error::FromSqlConversionFailure(
-                6,
+                5,
                 rusqlite::types::Type::Text,
                 format!("unknown estudiantes.tipo {otro:?}").into(),
             ));
@@ -131,4 +130,50 @@ pub fn cambiar_estado(c: &Connection, id: i64, activo: bool) -> rusqlite::Result
         "UPDATE estudiantes SET esta_activo = ?1 WHERE id_estudiante = ?2",
         params![activo, id],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::todos;
+    use crate::estudiantes::GRADOS;
+    use crate::test_support::conexion;
+
+    #[test]
+    fn la_lista_completa_sigue_el_orden_de_los_grados() {
+        let c = conexion();
+        // Surnames sorted against the grades, so only the grade order can win.
+        c.execute_batch(
+            "INSERT INTO estudiantes (nombres, apellidos, id_grado) VALUES
+               ('A', 'Zeta', 3), ('B', 'Abad', 6), ('C', 'Mora', 4), ('D', 'Bello', 7);",
+        )
+        .unwrap();
+        let grados: Vec<i64> = todos(&c)
+            .unwrap()
+            .iter()
+            .filter(|e| e.esta_activo)
+            .filter_map(|e| e.grupo())
+            .filter_map(|g| g.id_grado())
+            .collect();
+        let mut esperado = grados.clone();
+        esperado.sort_by_key(|id| GRADOS.iter().position(|g| g.id == *id));
+        assert_eq!(grados, esperado, "grades out of catalog order");
+    }
+
+    #[test]
+    fn el_catalogo_de_grados_coincide_con_la_tabla() {
+        let c = conexion();
+        let mut stmt = c
+            .prepare(
+                "SELECT id_grado, anio_grado || ' ' || nivel_grado FROM grados ORDER BY id_grado",
+            )
+            .unwrap();
+        let tabla: Vec<(i64, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let catalogo: Vec<(i64, String)> =
+            GRADOS.iter().map(|g| (g.id, g.nombre.to_owned())).collect();
+        assert_eq!(tabla, catalogo);
+    }
 }

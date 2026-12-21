@@ -10,6 +10,10 @@ La sección de cada versión se publica tal cual como notas de la Release en Git
 
 - **Estudiantes y profesores ya no se pueden mezclar.** La base de datos rechaza a un profesor con grado y a un estudiante nuevo sin grado. Los registros que ya existían no cambian, y uno antiguo sin grado se puede seguir editando o desactivando.
 
+### Corregido
+
+- **La lista completa de estudiantes respeta el orden de los grados.** En secundaria, «4to» aparecía antes que «1ro» porque se ordenaba alfabéticamente por el nombre del grado.
+
 ## [1.1.0] - 2026-12-20
 
 ### Agregado
